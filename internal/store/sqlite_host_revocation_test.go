@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +82,65 @@ func TestBlockHostAndAddToBlocklist_SEC_PERSIST_001RevokesCertificateHistory(t *
 	}
 	requireFingerprintsAbsent(t, otherCAList, fingerprints)
 	fixture.requireDeltas(t, fixture.versions, 1, 1, 0)
+}
+
+func TestReenroll_SEC_PERSIST_001RevokesCertificateHistory(t *testing.T) {
+	fixture := newCAScopedVersionFixture(t)
+	s, h, ctx := fixture.store, fixture.host, t.Context()
+	previous := addHostCertificateHistory(t, s, h.ID, "reenroll-cert")
+	// Even if a historical certificate's CA differs, its revocation follows it.
+	mustExec(t, s.db, `UPDATE certificates SET ca_id = ? WHERE fingerprint = ?`, fixture.other.CAID, previous[0])
+	const token, replacement = "fixture-enrollment", "replacement-cert"
+	now := time.Now()
+	requireStoreTestNoError(t, s.CreateTokenForHost(ctx, h.ID, token, now.Add(time.Hour)))
+	profile := models.DefaultAgentProfile()
+	profile.ConfigAckV1 = true
+	version, err := s.ConsumeTokenAndEnrollHostWithProfile(ctx, h.ID, token, []byte("replacement"),
+		replacement, now, now.Add(time.Hour), "signing-fixture", profile, nil)
+	requireStoreTestNoError(t, err)
+
+	ownList, err := s.GetBlocklistForCA(ctx, h.CAID)
+	requireStoreTestNoError(t, err)
+	requireFingerprintsPresent(t, ownList, previous[1:])
+	requireFingerprintsAbsent(t, ownList, []string{previous[0], replacement})
+	oldCAList, err := s.GetBlocklistForCA(ctx, fixture.other.CAID)
+	requireStoreTestNoError(t, err)
+	requireFingerprintsPresent(t, oldCAList, previous[:1])
+	requireFingerprintsAbsent(t, oldCAList, append(slices.Clone(previous[1:]), replacement))
+	fixture.requireDeltas(t, fixture.versions, 1, 1, 1)
+	if version != fixture.versions[fixture.primary.ID]+1 {
+		t.Errorf("enrollment config version = %d, want %d", version, fixture.versions[fixture.primary.ID]+1)
+	}
+	stored, err := s.GetHost(ctx, h.ID)
+	requireStoreTestNoError(t, err)
+	if stored.CertFingerprint != replacement || stored.PrevCertFingerprint != "" || stored.CertRotatedAt != nil {
+		t.Fatal("re-enrollment did not replace the certificate and clear the prior renewal overlap")
+	}
+}
+
+func TestReenroll_SEC_PERSIST_001RollsBackRevocationOnWriteFailure(t *testing.T) {
+	fixture := newCAScopedVersionFixture(t)
+	s, h, ctx := fixture.store, fixture.host, t.Context()
+	previous := addHostCertificateHistory(t, s, h.ID, "rollback-cert")
+	const token = "fixture-enrollment"
+	now := time.Now()
+	requireStoreTestNoError(t, s.CreateTokenForHost(ctx, h.ID, token, now.Add(time.Hour)))
+	// Fail the certificate INSERT after the transaction has staged the revocation.
+	err := s.ConsumeTokenAndEnrollHost(ctx, h.ID, token, []byte("replacement"), previous[0], now, now.Add(time.Hour))
+	if err == nil || !strings.Contains(err.Error(), "insert certificate:") {
+		t.Fatalf("expected a certificate insert failure, got %v", err)
+	}
+	blocklist, err := s.GetBlocklistForCA(ctx, h.CAID)
+	requireStoreTestNoError(t, err)
+	requireFingerprintsAbsent(t, blocklist, previous)
+	fixture.requireDeltas(t, fixture.versions, 0, 0, 0)
+	stored, err := s.GetHost(ctx, h.ID)
+	requireStoreTestNoError(t, err)
+	if stored.CertFingerprint != previous[2] || stored.PrevCertFingerprint != previous[1] || stored.CertRotatedAt == nil {
+		t.Fatal("failed re-enrollment changed the prior certificate state")
+	}
+	requireStoreTestNoError(t, s.ConsumeTokenAndEnrollHost(ctx, h.ID, token, []byte("replacement"),
+		"replacement-cert", now, now.Add(time.Hour)))
 }
 
 func TestDeleteHostAndBlockCert_SEC_PERSIST_001RevokesCertificateHistory(t *testing.T) {

@@ -2399,9 +2399,6 @@ func (s *SQLiteStore) SaveCertificateIfIssuanceAllowed(
 	}
 	if host.Status == models.HostStatusPending {
 		err = s.enrollHostInTx(ctx, tx, hostID, certPEM, fp, notBefore, notAfter, nil)
-		if err == nil && host.PrevCertFingerprint != "" {
-			_, err = tx.ExecContext(ctx, `UPDATE hosts SET prev_cert_fingerprint = NULL, cert_rotated_at = NULL WHERE id = ?`, hostID)
-		}
 	} else {
 		err = s.updateHostCertificateInTx(ctx, tx, hostID, certPEM, fp, notBefore, notAfter, false)
 	}
@@ -2445,13 +2442,14 @@ func (s *SQLiteStore) enrollHostInTx(ctx context.Context, tx *sql.Tx, hostID str
 		return err
 	}
 
-	// Update host: status=enrolled, cert_fingerprint, cert_expires_at.
+	// Enrollment replaces the identity instead of preserving renewal overlap.
 	//
 	// pending_rekey clears here, in the same transaction as the certificate it
 	// was asking for. If certificate-bound fields changed after signing, retain
 	// it instead: that certificate does not satisfy the newer host identity.
 	result, err := tx.ExecContext(ctx,
-		`UPDATE hosts SET status=?, cert_fingerprint=?, cert_expires_at=?, pending_rekey=?, updated_at=? WHERE id=?`,
+		`UPDATE hosts SET status=?, cert_fingerprint=?, cert_expires_at=?, pending_rekey=?, updated_at=?,
+			prev_cert_fingerprint=NULL, cert_rotated_at=NULL WHERE id=?`,
 		models.HostStatusEnrolled, fp, notAfter, preservePendingRekey, time.Now(), hostID,
 	)
 	if err != nil {
@@ -2575,6 +2573,21 @@ func (s *SQLiteStore) enrollHostWithConsumedToken(
 	}
 	if n == 0 {
 		return ErrTokenUsed
+	}
+
+	// Revoke the old identity before enrolling; a failed replacement rolls back both writes and the token.
+	host, err := s.scanHost(tx.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM hosts WHERE id = ?`, hostID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("get host for enrollment revocation: %w", err)
+	}
+	if fp == host.CertFingerprint || fp == host.PrevCertFingerprint {
+		return errors.New("enrollment requires a replacement certificate")
+	}
+	if _, err := revokeHostCertificatesInTx(ctx, tx, host, "host re-enrolled"); err != nil {
+		return err
 	}
 
 	if err := s.enrollHostInTx(ctx, tx, hostID, certPEM, fp, notBefore, notAfter, signedIdentity); err != nil {

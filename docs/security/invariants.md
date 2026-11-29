@@ -545,6 +545,10 @@ leave a weaker or partially applied security state.
   `Name`, `NebulaIPs`, `Groups`, or `UnsafeNetworks`, the transaction retains
   `pending_rekey` so the signed stale certificate cannot settle the newer
   identity.
+- Token-based re-enrollment revokes unexpired predecessor certificates by
+  their issuing CAs and clears the previous poll overlap. Revocations, peer
+  configuration versions, token consumption, and the replacement commit in one
+  transaction. Same-key renewal still uses its normal overlap.
 - Mesh import finalize applies Host state, firewall, blocklist, version, and
   challenge cleanup in one transaction with revision and scope checks.
 - Host updates persist Host fields and reset `config_version` in the same
@@ -661,8 +665,11 @@ leave a weaker or partially applied security state.
   files on malformed bundles; `TestPollerAppliesRotationCABundleAndBlocklistConfig`
   covers delivery of the blocklist with a valid bundle.
 - `internal/store/sqlite_host_revocation_test.go` covers historical
-  certificates on block and delete, CA-scoped delivery, version bumps,
-  migration backfill, and rejection of late certificate writes.
+  certificates on block, delete, and re-enrollment, CA-scoped delivery, version
+  bumps, rollback of a failed replacement, migration backfill, and rejection of
+  late certificate writes.
+- `internal/api/hosts_reenroll_test.go`: the rendered peer blocklist makes
+  Nebula's certificate verifier reject the predecessor and accept its replacement.
 - `internal/mobilebundle/mobile_profile_test.go`:
   `TestBuild_SEC_PERSIST_001IncludesCurrentBlocklistAndEnrolledRelays` and
   `TestBuild_SEC_PERSIST_001InvalidSettingsDoNotEnrollOrRotateCertificate`,

@@ -550,7 +550,9 @@ leave a weaker or partially applied security state.
   configuration versions, token consumption, and the replacement commit in one
   transaction. Same-key renewal still uses its normal overlap.
 - Mesh import finalize applies Host state, firewall, blocklist, version, and
-  challenge cleanup in one transaction with revision and scope checks.
+  challenge cleanup in one transaction with revision and scope checks. The API
+  and Web refuse to finalize without structural agreement on normalized inbound
+  and outbound firewall rules across the imported hosts.
 - Host updates persist Host fields and reset `config_version` in the same
   transaction, so a failed update preserves both the previous firewall state
   and its published version.
@@ -631,6 +633,9 @@ leave a weaker or partially applied security state.
 - `internal/store/sqlite_mesh_import_test.go`:
   `TestFinalizeMeshImportRollsBackAllWrites` and
   `TestFinalizeMeshImportRollsBackChallengeCleanup`.
+- `internal/meshimport/reconcile_test.go`:
+  `TestReconcileFirewall_SEC_PERSIST_001_RequiresAgreement` ensures divergent
+  rules block finalization without selecting any host's policy.
 - `internal/api/durable_revocation_test.go`: blocked Host and disabled owner
   prevent enrollment, renewal, re-enrollment, and mobile bundle issuance.
 - `internal/web/revocation_progress_test.go`: a recorded block is not displayed

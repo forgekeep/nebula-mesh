@@ -1,10 +1,12 @@
 package meshimport
 
 import (
+	"cmp"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -401,24 +403,27 @@ func (r *reconcileState) checkTopologyReference(source *parsedHost, raw string, 
 }
 
 func (r *reconcileState) reconcileFirewall() {
-	var baseline string
-	baselineSet := false
+	var baseline FirewallPolicy
+	baselineSet, consistent := false, true
 	for i := range r.hosts {
 		policy, err := normalizeFirewall(r.hosts[i].config.Firewall)
 		if err != nil {
+			consistent = false
 			r.block(IssueInvalidFirewall, r.hosts[i].proposal.SnapshotID, r.hosts[i].proposal.Host.Name, "config.firewall", err.Error())
 			continue
 		}
-		canonical := firewallKey(policy)
 		if !baselineSet {
-			baseline = canonical
+			baseline = policy
 			baselineSet = true
-			r.proposal.Firewall = policy
 			continue
 		}
-		if canonical != baseline {
+		if !slices.Equal(policy.Inbound, baseline.Inbound) || !slices.Equal(policy.Outbound, baseline.Outbound) {
+			consistent = false
 			r.block(IssueDivergentFirewall, r.hosts[i].proposal.SnapshotID, r.hosts[i].proposal.Host.Name, "config.firewall", "firewall policy differs from other imported hosts")
 		}
+	}
+	if consistent {
+		r.proposal.Firewall = baseline
 	}
 }
 
@@ -465,28 +470,10 @@ func normalizeFirewall(policy FirewallPolicy) (FirewallPolicy, error) {
 }
 
 func sortFirewallRules(rules []FirewallRule) {
-	sort.Slice(rules, func(i, j int) bool {
-		return firewallRuleKey(rules[i]) < firewallRuleKey(rules[j])
+	slices.SortFunc(rules, func(a, b FirewallRule) int {
+		return cmp.Or(cmp.Compare(a.Port, b.Port), cmp.Compare(a.Proto, b.Proto),
+			cmp.Compare(a.Group, b.Group), cmp.Compare(a.Cidr, b.Cidr), cmp.Compare(a.LocalCidr, b.LocalCidr))
 	})
-}
-
-// firewallRuleKey renders every field of a rule, so that two policies
-// differing only in cidr or local_cidr sort apart and compare unequal — the
-// divergence check would otherwise treat them as the same policy and apply one
-// host's rules to every imported host.
-func firewallRuleKey(rule FirewallRule) string {
-	return rule.Port + "\x00" + rule.Proto + "\x00" + rule.Group + "\x00" + rule.Cidr + "\x00" + rule.LocalCidr
-}
-
-func firewallKey(policy FirewallPolicy) string {
-	var builder strings.Builder
-	for _, rule := range policy.Inbound {
-		fmt.Fprintf(&builder, "i:%s;", firewallRuleKey(rule))
-	}
-	for _, rule := range policy.Outbound {
-		fmt.Fprintf(&builder, "o:%s;", firewallRuleKey(rule))
-	}
-	return builder.String()
 }
 
 func (r *reconcileState) reconcileBlocklist() {

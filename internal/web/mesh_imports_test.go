@@ -191,7 +191,11 @@ func TestMeshImportWebPreviewAndFinalize(t *testing.T) {
 		ID: "snapshot-adopt", HostID: "host-adopt", CertificatePEM: string(hostPEM),
 		Profile: models.DefaultAgentProfile(),
 		Config: meshimport.ConfigSnapshot{
-			CARootFingerprints: []string{ca.Fingerprint}, Firewall: meshimport.FirewallPolicy{},
+			CARootFingerprints: []string{ca.Fingerprint},
+			Firewall: meshimport.FirewallPolicy{
+				Inbound:  []meshimport.FirewallRule{{Port: "8443", Proto: "tcp", Group: "import-clients"}},
+				Outbound: []meshimport.FirewallRule{{Port: "53", Proto: "udp", Cidr: "192.0.2.53/32"}},
+			},
 		},
 	}
 	report := meshimport.Reconcile(meshimport.ReconcileInput{
@@ -245,6 +249,11 @@ func TestMeshImportWebPreviewAndFinalize(t *testing.T) {
 	w.ServeHTTP(page, get)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Normalized proposal") || !strings.Contains(page.Body.String(), "adopted-host") {
 		t.Fatalf("preview page = %d / %s", page.Code, page.Body.String())
+	}
+	for _, want := range []string{"Proposed network firewall", "Inbound", "8443", "import-clients", "Outbound", "192.0.2.53/32"} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("preview is missing %q", want)
+		}
 	}
 	form := url.Values{"revision": {"1"}, "inventory_complete": {"true"}, "_csrf": {csrfToken}}
 	request := httptest.NewRequest(http.MethodPost, "/ui/mesh-imports/"+session.ID+"/finalize", strings.NewReader(form.Encode()))

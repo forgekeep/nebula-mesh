@@ -386,8 +386,39 @@ func requireIssueCode(t *testing.T, issues []Issue, code string) {
 	t.Fatalf("issue %q not found in %#v", code, issues)
 }
 
+func TestReconcileFirewall_SEC_PERSIST_001_RequiresAgreement(t *testing.T) {
+	fixture := newCertificateFixture(t)
+	first := fixture.snapshot(t, "first", "first", "10.42.0.20/24", []string{"ops"})
+	second := fixture.snapshot(t, "second", "second", "10.42.0.21/24", []string{"ops"})
+	ssh := FirewallRule{Port: "22", Proto: "tcp", Group: "ops"}
+	https := FirewallRule{Port: "443", Proto: "tcp", Group: "ops"}
+	first.Config.Firewall.Inbound = []FirewallRule{ssh, https}
+	second.Config.Firewall.Inbound = []FirewallRule{https, ssh}
+	if report := fixture.reconcile(first, second); len(report.Blockers) != 0 || len(report.Proposal.Firewall.Inbound) != 2 {
+		t.Fatalf("matching rules in a different order: %#v", report)
+	}
+
+	for _, direction := range []string{"inbound", "outbound"} {
+		t.Run(direction, func(t *testing.T) {
+			if direction == "inbound" {
+				second.Config.Firewall = FirewallPolicy{Inbound: []FirewallRule{https}}
+			} else {
+				second.Config.Firewall = FirewallPolicy{Inbound: []FirewallRule{ssh}, Outbound: []FirewallRule{https}}
+			}
+			for range 2 {
+				report := fixture.reconcile(first, second)
+				requireIssueCode(t, report.Blockers, IssueDivergentFirewall)
+				if firewall := report.Proposal.Firewall; len(firewall.Inbound) != 0 || len(firewall.Outbound) != 0 {
+					t.Errorf("divergent rules must not produce a firewall proposal: %#v", firewall)
+				}
+				first.Config.Firewall, second.Config.Firewall = second.Config.Firewall, first.Config.Firewall
+			}
+		})
+	}
+}
+
 // TestReconcileFirewallCIDRFields checks that cidr / local_cidr participate in
-// the firewall policy comparison. Were they excluded from the rule key, two
+// the firewall policy comparison. Were they ignored, two
 // hosts whose policies differ only in local_cidr would compare equal and one
 // host's rules would be applied to every imported host.
 func TestReconcileFirewallCIDRFields(t *testing.T) {
@@ -511,8 +542,7 @@ func TestNormalizeFirewallWhitespaceIsNotDivergence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalizeFirewall: %v", err)
 	}
-	if firewallKey(spaced) != firewallKey(tight) {
-		t.Errorf("whitespace-only difference read as divergent policy:\n%q\n%q",
-			firewallKey(spaced), firewallKey(tight))
+	if !reflect.DeepEqual(spaced, tight) {
+		t.Errorf("whitespace-only difference read as divergent policy:\n%#v\n%#v", spaced, tight)
 	}
 }

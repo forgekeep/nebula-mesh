@@ -54,6 +54,21 @@
 {{end}}
 
 {{if and (eq (printf "%s" .MeshImport.Status) "collecting") .Report.Proposal.Hosts}}
+{{if not .Report.Blockers}}
+{{$firewall := .Report.Proposal.Firewall}}
+<div class="card">
+    <h2>Proposed network firewall</h2>
+    {{if or $firewall.Inbound $firewall.Outbound}}
+    <table>
+        <thead><tr><th scope="col">Direction</th><th scope="col">Port</th><th scope="col">Protocol</th><th scope="col">Group</th><th scope="col">Peer CIDR</th><th scope="col">Local CIDR</th></tr></thead>
+        <tbody>
+        {{range $firewall.Inbound}}<tr><td>Inbound</td>{{template "mesh_import_firewall_rule" .}}</tr>{{end}}
+        {{range $firewall.Outbound}}<tr><td>Outbound</td>{{template "mesh_import_firewall_rule" .}}</tr>{{end}}
+        </tbody>
+    </table>
+    {{else}}<p>No imported firewall rules.</p>{{end}}
+</div>
+{{end}}
 <form method="POST" action="/ui/mesh-imports/{{.MeshImport.ID}}/finalize" class="card">
     {{ csrfField }}
     <input type="hidden" name="revision" value="{{.MeshImport.Revision}}">
@@ -73,4 +88,8 @@
     <tbody>{{range .Snapshots}}<tr><td><code>{{.HostID}}</code></td><td><code>{{.CertificateFingerprint}}</code></td></tr>{{end}}</tbody></table>
 </div>
 {{end}}
+{{end}}
+
+{{define "mesh_import_firewall_rule"}}
+<td><code>{{.Port}}</code></td><td><code>{{.Proto}}</code></td><td><code>{{.Group}}</code></td><td><code>{{.Cidr}}</code></td><td><code>{{.LocalCidr}}</code></td>
 {{end}}

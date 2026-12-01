@@ -37,8 +37,14 @@ For archives leaving trusted storage, encrypt with a passphrase
 
 ```sh
 nebula-mgmt ops backup --config /etc/nebula-mgmt/server.yml \
-  --output /backups/nebula-$(date +%F).tar.gz.enc --passphrase "$BACKUP_PASSPHRASE"
+  --output /backups/nebula-$(date +%F).tar.gz.enc --passphrase-stdin < /secure/backup.passphrase
 ```
+
+Redirect from a file readable only by the operator, or pipe directly from a
+secret manager. The command reads 1–65,536 bytes until EOF and does not trim
+whitespace. To reuse a passphrase from an older script, supply the same bytes
+without adding a newline. The old `--passphrase` flag is no longer accepted;
+update both backup and restore scripts. The archive format has not changed.
 
 Backups are safe to take while the server is running.
 
@@ -77,10 +83,18 @@ restore-forward: the new binary applies the irreversible cutover to the
 restored copy. For the stopped-server upgrade, preflight, and the rollback
 procedure, follow the [credential HMAC cutover guide](upgrade-credential-hmac-cutover.md).
 
-For an encrypted archive, pass the same `--passphrase` used to create it.
-Supplying a passphrase requires an authenticated encrypted archive; the CLI
-will not fall back to the plaintext format. Restore plaintext archives only
-from trusted storage and without a passphrase.
+For an encrypted archive, supply the same passphrase bytes used to create it:
+
+```sh
+nebula-mgmt ops restore --config /etc/nebula-mgmt/server.yml \
+  --input /backups/nebula-2026-06-13.tar.gz.enc --passphrase-stdin < /secure/backup.passphrase
+```
+
+`--passphrase-stdin` requires an authenticated encrypted archive; the CLI will
+not fall back to the plaintext format. Restore plaintext archives only from
+trusted storage and without the flag. If a passphrase might have been exposed,
+use a backup of known provenance and replace affected backups with new ones
+encrypted under a new passphrase.
 
 ## Restore drill
 

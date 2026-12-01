@@ -22,7 +22,7 @@ import (
 // referenced by configPath to outputPath. When passphrase is non-empty the
 // archive is encrypted. appVersion is recorded in the manifest. The master key
 // is intentionally not included — restore requires the operator to supply it.
-func OpsBackup(configPath, outputPath, passphrase, appVersion string) error {
+func OpsBackup(configPath, outputPath string, passphrase []byte, appVersion string) error {
 	cfg, err := config.LoadServerConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -38,7 +38,7 @@ func OpsBackup(configPath, outputPath, passphrase, appVersion string) error {
 	if err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
-	if passphrase == "" && schemaVer >= "006_operator_totp.up.sql" && schemaVer < "029_encrypt_operator_totp.up.sql" {
+	if len(passphrase) == 0 && schemaVer >= "006_operator_totp.up.sql" && schemaVer < "029_encrypt_operator_totp.up.sql" {
 		var legacySeeds int
 		if err := s.DB().QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM operators WHERE totp_secret <> ''`).Scan(&legacySeeds); err != nil {
@@ -65,7 +65,7 @@ func OpsBackup(configPath, outputPath, passphrase, appVersion string) error {
 	}
 
 	enc := ""
-	if passphrase != "" {
+	if len(passphrase) != 0 {
 		enc = " (encrypted)"
 	}
 	_ = s.AddAuditEntry(ctx, "ops", "backup.created", outputPath, "schema="+schemaVer)
@@ -77,7 +77,7 @@ func OpsBackup(configPath, outputPath, passphrase, appVersion string) error {
 // configPath. With the server stopped, it stages, migrates and verifies the
 // archive before publishing the replacement. An existing database is only
 // replaced with force, and is retained as a rollback copy.
-func OpsRestore(configPath, inputPath, passphrase string, force bool) error {
+func OpsRestore(configPath, inputPath string, passphrase []byte, force bool) error {
 	cfg, err := config.LoadServerConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)

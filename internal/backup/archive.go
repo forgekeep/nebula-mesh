@@ -86,7 +86,7 @@ type Meta struct {
 // prefixed with the magic header. tmpDir is where the transient VACUUM INTO
 // snapshot is written — pass a directory on the same filesystem as the DB; it
 // is removed before Create returns.
-func Create(ctx context.Context, db *sql.DB, w io.Writer, meta Meta, passphrase, tmpDir string) error {
+func Create(ctx context.Context, db *sql.DB, w io.Writer, meta Meta, passphrase []byte, tmpDir string) error {
 	snapDir, err := os.MkdirTemp(tmpDir, "nm-backup-*")
 	if err != nil {
 		return fmt.Errorf("create temp dir: %w", err)
@@ -134,7 +134,7 @@ func Create(ctx context.Context, db *sql.DB, w io.Writer, meta Meta, passphrase,
 		return fmt.Errorf("close gzip: %w", err)
 	}
 
-	if passphrase == "" {
+	if len(passphrase) == 0 {
 		if _, err := w.Write(buf.Bytes()); err != nil {
 			return fmt.Errorf("write archive: %w", err)
 		}
@@ -147,19 +147,19 @@ func Create(ctx context.Context, db *sql.DB, w io.Writer, meta Meta, passphrase,
 // if passphrase is supplied. It validates the manifest and writes the
 // embedded database to destDBPath. destDBPath must not already exist — Restore
 // never overwrites a database. It returns the parsed manifest.
-func Restore(r io.Reader, destDBPath, passphrase string) (Manifest, error) {
+func Restore(r io.Reader, destDBPath string, passphrase []byte) (Manifest, error) {
 	raw, err := io.ReadAll(io.LimitReader(r, maxArchiveBytes))
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read archive: %w", err)
 	}
 	if bytes.HasPrefix(raw, []byte(encMagic)) {
-		if passphrase == "" {
+		if len(passphrase) == 0 {
 			return Manifest{}, ErrPassphraseRequired
 		}
 		if raw, err = decrypt(raw, passphrase); err != nil {
 			return Manifest{}, err
 		}
-	} else if passphrase != "" {
+	} else if len(passphrase) != 0 {
 		return Manifest{}, ErrEncryptionRequired
 	}
 
@@ -250,7 +250,7 @@ func writeTarEntry(tw *tar.Writer, name string, data []byte, mod time.Time) erro
 
 // encrypt seals plaintext under a scrypt-derived key and writes
 // magic | salt | nonce | ciphertext to w.
-func encrypt(w io.Writer, plaintext []byte, passphrase string) error {
+func encrypt(w io.Writer, plaintext, passphrase []byte) error {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return fmt.Errorf("generate salt: %w", err)
@@ -274,7 +274,7 @@ func encrypt(w io.Writer, plaintext []byte, passphrase string) error {
 
 // decrypt reverses encrypt. A GCM auth failure (wrong passphrase or tampering)
 // surfaces as ErrDecryptFailed.
-func decrypt(raw []byte, passphrase string) ([]byte, error) {
+func decrypt(raw, passphrase []byte) ([]byte, error) {
 	body := raw[len(encMagic):]
 	if len(body) < saltLen {
 		return nil, ErrCorruptArchive
@@ -296,11 +296,12 @@ func decrypt(raw []byte, passphrase string) ([]byte, error) {
 	return plaintext, nil
 }
 
-func newGCM(passphrase string, salt []byte) (cipher.AEAD, error) {
-	key, err := scrypt.Key([]byte(passphrase), salt, scryptN, scryptR, scryptP, 32)
+func newGCM(passphrase, salt []byte) (cipher.AEAD, error) {
+	key, err := scrypt.Key(passphrase, salt, scryptN, scryptR, scryptP, 32)
 	if err != nil {
 		return nil, fmt.Errorf("derive key: %w", err)
 	}
+	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("new cipher: %w", err)

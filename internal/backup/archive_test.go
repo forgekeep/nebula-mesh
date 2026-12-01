@@ -55,12 +55,12 @@ func testMeta() Meta {
 func TestCreateRestore_RoundTrip(t *testing.T) {
 	db, _ := makeDB(t)
 	var buf bytes.Buffer
-	if err := Create(context.Background(), db, &buf, testMeta(), "", t.TempDir()); err != nil {
+	if err := Create(context.Background(), db, &buf, testMeta(), nil, t.TempDir()); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
 	dest := filepath.Join(t.TempDir(), "restored.db")
-	manifest, err := Restore(bytes.NewReader(buf.Bytes()), dest, "")
+	manifest, err := Restore(bytes.NewReader(buf.Bytes()), dest, nil)
 	if err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestCreateRestore_RoundTrip(t *testing.T) {
 func TestRestoreWithPassphraseRequiresEncryptedFormat(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "restored.db")
 	// No valid archive or database is needed to test the format decision.
-	_, err := Restore(strings.NewReader("not an encrypted archive"), dest, "test-passphrase")
+	_, err := Restore(strings.NewReader("not an encrypted archive"), dest, []byte("test-passphrase"))
 	if err == nil || !strings.Contains(err.Error(), "requires an encrypted backup archive") {
 		t.Fatalf("Restore error = %v, want encrypted-format rejection", err)
 	}
@@ -88,7 +88,7 @@ func TestCreateRestore_Encrypted(t *testing.T) {
 	db, _ := makeDB(t)
 	const pass = "correct horse battery staple"
 	var buf bytes.Buffer
-	if err := Create(context.Background(), db, &buf, testMeta(), pass, t.TempDir()); err != nil {
+	if err := Create(context.Background(), db, &buf, testMeta(), []byte(pass), t.TempDir()); err != nil {
 		t.Fatalf("Create encrypted: %v", err)
 	}
 	if !bytes.HasPrefix(buf.Bytes(), []byte(encMagic)) {
@@ -97,7 +97,7 @@ func TestCreateRestore_Encrypted(t *testing.T) {
 
 	// Correct passphrase round-trips.
 	dest := filepath.Join(t.TempDir(), "ok.db")
-	if _, err := Restore(bytes.NewReader(buf.Bytes()), dest, pass); err != nil {
+	if _, err := Restore(bytes.NewReader(buf.Bytes()), dest, []byte(pass)); err != nil {
 		t.Fatalf("Restore with correct passphrase: %v", err)
 	}
 	if got := readKV(t, dest); got != "world" {
@@ -105,12 +105,12 @@ func TestCreateRestore_Encrypted(t *testing.T) {
 	}
 
 	// Wrong passphrase fails closed.
-	if _, err := Restore(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "x.db"), "wrong"); !errors.Is(err, ErrDecryptFailed) {
+	if _, err := Restore(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "x.db"), []byte("wrong")); !errors.Is(err, ErrDecryptFailed) {
 		t.Errorf("wrong passphrase err = %v, want ErrDecryptFailed", err)
 	}
 
 	// Missing passphrase on an encrypted archive is reported, not a panic.
-	if _, err := Restore(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "y.db"), ""); !errors.Is(err, ErrPassphraseRequired) {
+	if _, err := Restore(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "y.db"), nil); !errors.Is(err, ErrPassphraseRequired) {
 		t.Errorf("missing passphrase err = %v, want ErrPassphraseRequired", err)
 	}
 }
@@ -118,21 +118,21 @@ func TestCreateRestore_Encrypted(t *testing.T) {
 func TestRestore_RefusesExistingDestination(t *testing.T) {
 	db, _ := makeDB(t)
 	var buf bytes.Buffer
-	if err := Create(context.Background(), db, &buf, testMeta(), "", t.TempDir()); err != nil {
+	if err := Create(context.Background(), db, &buf, testMeta(), nil, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "exists.db")
-	if _, err := Restore(bytes.NewReader(buf.Bytes()), dest, ""); err != nil {
+	if _, err := Restore(bytes.NewReader(buf.Bytes()), dest, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Second restore to the same path must refuse (O_EXCL).
-	if _, err := Restore(bytes.NewReader(buf.Bytes()), dest, ""); err == nil {
+	if _, err := Restore(bytes.NewReader(buf.Bytes()), dest, nil); err == nil {
 		t.Error("expected error restoring over an existing destination")
 	}
 }
 
 func TestRestore_RejectsCorruptArchive(t *testing.T) {
-	_, err := Restore(bytes.NewReader([]byte("not a valid archive")), filepath.Join(t.TempDir(), "z.db"), "")
+	_, err := Restore(bytes.NewReader([]byte("not a valid archive")), filepath.Join(t.TempDir(), "z.db"), nil)
 	if !errors.Is(err, ErrCorruptArchive) {
 		t.Errorf("err = %v, want ErrCorruptArchive", err)
 	}

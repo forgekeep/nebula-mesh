@@ -81,19 +81,19 @@ func TestOpsBackup_SEC_TOTP_001_RefusesPlainArchiveBeforeSeedMigration(t *testin
 		t.Fatal(err)
 	}
 	plainArchive := filepath.Join(t.TempDir(), "plain.tar.gz")
-	if err := OpsBackup(cfgPath, plainArchive, "", "vtest"); err == nil || !contains(err.Error(), "plaintext TOTP seed") {
+	if err := OpsBackup(cfgPath, plainArchive, nil, "vtest"); err == nil || !contains(err.Error(), "plaintext TOTP seed") {
 		t.Fatalf("plain backup error = %v", err)
 	}
 	if _, err := os.Stat(plainArchive); !os.IsNotExist(err) {
 		t.Fatalf("plain backup artifact exists or stat failed: %v", err)
 	}
 	protectedArchive := filepath.Join(t.TempDir(), "protected.tar.gz")
-	if err := OpsBackup(cfgPath, protectedArchive, "test-backup-passphrase", "vtest"); err != nil {
+	if err := OpsBackup(cfgPath, protectedArchive, []byte("test-backup-passphrase"), "vtest"); err != nil {
 		t.Fatalf("encrypted backup of legacy DB: %v", err)
 	}
 	restoreDir := t.TempDir()
 	restoreCfg, restoreDB := writeServerConfig(t, restoreDir, masterKeyB64(42))
-	if err := OpsRestore(restoreCfg, protectedArchive, "test-backup-passphrase", false); err != nil {
+	if err := OpsRestore(restoreCfg, protectedArchive, []byte("test-backup-passphrase"), false); err != nil {
 		t.Fatalf("restore and migrate legacy TOTP seed: %v", err)
 	}
 	master, hasher, err := loadRuntimeKeys(masterKeyB64(42))
@@ -136,7 +136,7 @@ func TestOpsBackupRestore_RoundTripWithMasterKeyCheck(t *testing.T) {
 	}
 
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
-	if err := OpsBackup(srcCfg, archive, "", "vtest"); err != nil {
+	if err := OpsBackup(srcCfg, archive, nil, "vtest"); err != nil {
 		t.Fatalf("OpsBackup: %v", err)
 	}
 	if fi, err := os.Stat(archive); err != nil || fi.Size() == 0 {
@@ -145,7 +145,7 @@ func TestOpsBackupRestore_RoundTripWithMasterKeyCheck(t *testing.T) {
 
 	dstDir := t.TempDir()
 	dstCfg, dstDB := writeServerConfig(t, dstDir, master)
-	if err := OpsRestore(dstCfg, archive, "", false); err != nil {
+	if err := OpsRestore(dstCfg, archive, nil, false); err != nil {
 		t.Fatalf("OpsRestore: %v", err)
 	}
 
@@ -175,14 +175,14 @@ func TestOpsRestore_RefusesWrongMasterKey(t *testing.T) {
 		t.Fatalf("init source: %v", err)
 	}
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
-	if err := OpsBackup(srcCfg, archive, "", "vtest"); err != nil {
+	if err := OpsBackup(srcCfg, archive, nil, "vtest"); err != nil {
 		t.Fatalf("OpsBackup: %v", err)
 	}
 
 	// Restore under a different master key.
 	dstDir := t.TempDir()
 	dstCfg, dstDB := writeServerConfig(t, dstDir, masterKeyB64(99))
-	err := OpsRestore(dstCfg, archive, "", false)
+	err := OpsRestore(dstCfg, archive, nil, false)
 	if err == nil {
 		t.Fatal("expected restore to fail under a mismatched master key")
 	}
@@ -202,7 +202,7 @@ func TestOpsRestoreForceWithMissingInputPreservesDatabase(t *testing.T) {
 	if err := os.WriteFile(db, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := OpsRestore(cfg, filepath.Join(dir, "missing.tar.gz"), "", true); !errors.Is(err, os.ErrNotExist) {
+	if err := OpsRestore(cfg, filepath.Join(dir, "missing.tar.gz"), nil, true); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("restore error = %v, want missing input", err)
 	}
 	got, err := os.ReadFile(db)
@@ -225,12 +225,12 @@ func TestOpsRestore_RefusesExistingDatabase(t *testing.T) {
 		t.Fatalf("init source: %v", err)
 	}
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
-	if err := OpsBackup(srcCfg, archive, "", "vtest"); err != nil {
+	if err := OpsBackup(srcCfg, archive, nil, "vtest"); err != nil {
 		t.Fatalf("OpsBackup: %v", err)
 	}
 
 	// Restoring back onto the live source DB without --force must refuse.
-	if err := OpsRestore(srcCfg, archive, "", false); err == nil {
+	if err := OpsRestore(srcCfg, archive, nil, false); err == nil {
 		t.Fatal("expected restore to refuse overwriting an existing database")
 	}
 	original, err := os.ReadFile(srcDB)
@@ -242,7 +242,7 @@ func TestOpsRestore_RefusesExistingDatabase(t *testing.T) {
 	if err := os.WriteFile(sidecar, []byte("test fixture for pending WAL"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := OpsRestore(srcCfg, archive, "", true); err == nil || !contains(err.Error(), "SQLite sidecar exists") {
+	if err := OpsRestore(srcCfg, archive, nil, true); err == nil || !contains(err.Error(), "SQLite sidecar exists") {
 		t.Fatalf("forced restore with a sidecar = %v, want refusal", err)
 	}
 	if err := os.Remove(sidecar); err != nil {
@@ -253,13 +253,13 @@ func TestOpsRestore_RefusesExistingDatabase(t *testing.T) {
 	}
 
 	// With force it succeeds and preserves the old database as a rollback copy.
-	if err := OpsRestore(srcCfg, archive, "", true); err != nil {
+	if err := OpsRestore(srcCfg, archive, nil, true); err != nil {
 		t.Fatalf("forced restore: %v", err)
 	}
 	if got, err := os.ReadFile(rollback); err != nil || !bytes.Equal(got, original) {
 		t.Fatalf("rollback copy does not match the original database: %v", err)
 	}
-	if err := OpsRestore(srcCfg, archive, "", true); !errors.Is(err, os.ErrExist) {
+	if err := OpsRestore(srcCfg, archive, nil, true); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("forced restore with a prior rollback copy = %v, want refusal", err)
 	}
 	if got, err := os.ReadFile(rollback); err != nil || !bytes.Equal(got, original) {

@@ -3,8 +3,11 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+
+	"golang.org/x/term"
 
 	"github.com/forgekeep/nebula-mesh/internal/cli"
 	"github.com/forgekeep/nebula-mesh/internal/cliargs"
@@ -462,7 +465,7 @@ func runOpsBackup(args []string) error {
 	fs := flag.NewFlagSet("ops backup", flag.ExitOnError)
 	configPath := fs.String("config", "", "config file path (required)")
 	output := fs.String("output", "", "backup archive path (required)")
-	passphrase := fs.String("passphrase", "", "encrypt the archive with this passphrase (optional)")
+	passphraseStdin := fs.Bool("passphrase-stdin", false, "read the archive encryption passphrase from standard input")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -472,14 +475,16 @@ func runOpsBackup(args []string) error {
 	if *configPath == "" || *output == "" {
 		return fmt.Errorf("--config and --output are required")
 	}
-	return cli.OpsBackup(*configPath, *output, *passphrase, versionStr)
+	return withBackupPassphrase(*passphraseStdin, func(passphrase []byte) error {
+		return cli.OpsBackup(*configPath, *output, passphrase, versionStr)
+	})
 }
 
 func runOpsRestore(args []string) error {
 	fs := flag.NewFlagSet("ops restore", flag.ExitOnError)
 	configPath := fs.String("config", "", "config file path (required)")
 	input := fs.String("input", "", "backup archive path (required)")
-	passphrase := fs.String("passphrase", "", "require an encrypted archive and decrypt it with this passphrase")
+	passphraseStdin := fs.Bool("passphrase-stdin", false, "read the passphrase from standard input and require an encrypted archive")
 	force := fs.Bool("force", false, "replace an existing database after validation (preserved as <db>.pre-restore)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -490,7 +495,32 @@ func runOpsRestore(args []string) error {
 	if *configPath == "" || *input == "" {
 		return fmt.Errorf("--config and --input are required")
 	}
-	return cli.OpsRestore(*configPath, *input, *passphrase, *force)
+	return withBackupPassphrase(*passphraseStdin, func(passphrase []byte) error {
+		return cli.OpsRestore(*configPath, *input, passphrase, *force)
+	})
+}
+
+func withBackupPassphrase(fromStdin bool, run func([]byte) error) error {
+	if !fromStdin {
+		return run(nil)
+	}
+	if term.IsTerminal(int(os.Stdin.Fd())) { // #nosec G115 -- file descriptor fits the platform int
+		return fmt.Errorf("--passphrase-stdin requires redirected or piped input; do not type the passphrase into a terminal")
+	}
+	const maxPassphraseBytes = 64 << 10
+	buf := make([]byte, maxPassphraseBytes+1)
+	defer clear(buf)
+	n, err := io.ReadFull(os.Stdin, buf)
+	switch err {
+	case io.EOF:
+		return fmt.Errorf("--passphrase-stdin input is empty")
+	case io.ErrUnexpectedEOF:
+		return run(buf[:n])
+	case nil:
+		return fmt.Errorf("--passphrase-stdin input exceeds %d bytes", maxPassphraseBytes)
+	default:
+		return fmt.Errorf("read backup passphrase: %w", err)
+	}
 }
 
 func runOpsMintAdminKey(args []string) error {

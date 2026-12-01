@@ -359,6 +359,9 @@ does not permit avoidable application-level copies.
   malformed field sets, and zeroizes private-key and passphrase buffers.
 - CLI CA import decrypts locally, sends a mutable multipart buffer, refuses
   redirects, and zeroizes key, passphrase, and request buffers.
+- CLI backup and restore reject passphrases in arguments. With
+  `--passphrase-stdin`, they read bounded non-terminal input and clear the
+  owned passphrase buffer on success and failure.
 - Web CA import validates CSRF without populating `Request.MultipartForm` or
   `PostForm`, restores a bounded body for streaming handler parsing, and
   zeroizes both middleware and handler secret buffers.
@@ -378,6 +381,9 @@ does not permit avoidable application-level copies.
   coverage.
 - `internal/cli/ops_backup_test.go`: restore stops on a failed verifier before
   replacing the database.
+- `cmd/nebula-mgmt/ops_backup_test.go`: backup and restore reject the old
+  argument without echoing its value, reject empty and oversized input, and
+  preserve the exact stdin bytes for an encrypted round trip.
 
 ### Review checklist
 

@@ -135,6 +135,53 @@ func TestDeleteHostForOperatorRefusesImportingHost(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// SEC-TENANT-001: the operator-scoped unblock authorizes inside the state
+// change transaction. A denied unblock leaves the host blocked; the active
+// owner or admin can reauthorize it.
+func TestUnblockHostForOperatorUsesCurrentHostScope(t *testing.T) {
+	for _, role := range []string{"owner", "admin"} {
+		t.Run(role, func(t *testing.T) {
+			s, owner, other, admin, h := seedHostOperatorScope(t)
+			ctx := t.Context()
+			blocked, err := s.BlockHostForOperator(ctx, owner, h.ID, "fixture block")
+			require.NoError(t, err)
+			require.Equal(t, models.HostStatusBlocked, blocked.Status)
+			for _, denied := range []string{"", "unknown-operator", other} {
+				got, err := s.UnblockHostForOperator(ctx, denied, h.ID)
+				require.ErrorIs(t, err, ErrHostAccessDenied)
+				require.Nil(t, got)
+			}
+			if role == "admin" {
+				require.NoError(t, s.DisableOperator(ctx, owner))
+				got, err := s.UnblockHostForOperator(ctx, owner, h.ID)
+				require.ErrorIs(t, err, ErrHostAccessDenied)
+				require.Nil(t, got)
+				owner = admin
+			}
+			unchanged, err := s.GetHost(ctx, h.ID)
+			require.NoError(t, err)
+			require.Equal(t, models.HostStatusBlocked, unchanged.Status)
+
+			unblocked, err := s.UnblockHostForOperator(ctx, owner, h.ID)
+			require.NoError(t, err)
+			require.Equal(t, models.HostStatusPending, unblocked.Status)
+			after, err := s.GetHost(ctx, h.ID)
+			require.NoError(t, err)
+			require.Equal(t, models.HostStatusPending, after.Status)
+		})
+	}
+}
+
+// SEC-TENANT-001: an active mesh import owns the host lifecycle, so the
+// operator-scoped unblock refuses it.
+func TestUnblockHostForOperatorRefusesImportingHost(t *testing.T) {
+	s, owner, _, _, h := seedHostOperatorScope(t)
+	require.NoError(t, s.UpdateHostStatus(t.Context(), h.ID, models.HostStatusImporting))
+	unblocked, err := s.UnblockHostForOperator(t.Context(), owner, h.ID)
+	require.ErrorIs(t, err, ErrHostImportInProgress)
+	require.Nil(t, unblocked)
+}
+
 func seedHostOperatorScope(t *testing.T) (s *SQLiteStore, owner, other, admin string, h *models.Host) {
 	t.Helper()
 	fixture := newCAScopedVersionFixture(t)

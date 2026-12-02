@@ -46,6 +46,22 @@ func (s *SQLiteStore) DeleteHostForOperator(ctx context.Context, operatorID, hos
 	})
 }
 
+// UnblockHostForOperator checks policy in the same transaction as the state
+// change, so an owner disabled after the handler's earlier lookups cannot
+// reauthorize a blocked host (SEC-TENANT-001).
+func (s *SQLiteStore) UnblockHostForOperator(ctx context.Context, operatorID, hostID string) (*models.Host, error) {
+	return s.unblockHostWithLoader(ctx, func(tx *sql.Tx) (*models.Host, error) {
+		h, err := s.loadHostForOperator(ctx, tx, operatorID, hostID)
+		if err != nil {
+			return nil, err
+		}
+		if h.Status == models.HostStatusImporting {
+			return nil, ErrHostImportInProgress
+		}
+		return h, nil
+	})
+}
+
 // GetHostForOperator reads the host and its addresses in the same snapshot
 // as the active-operator and CA-ownership check.
 func (s *SQLiteStore) GetHostForOperator(ctx context.Context, operatorID, hostID string) (*models.Host, error) {

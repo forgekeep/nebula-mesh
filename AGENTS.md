@@ -14,3 +14,17 @@
   baseline. Treat `docs/security/invariants.md` as the normative implementation
   contract.
 
+## Release notes
+
+- A release that ships a security fix must not keep the generated goreleaser
+  header. Replace it with a short summary of what the fix changes, the action
+  an operator must take (target version, migration, configuration), and a link
+  to the published advisory:
+  `**Security advisory:** [GHSA-…](https://github.com/forgekeep/nebula-mesh/security/advisories/GHSA-…)`.
+- Publish the advisory before editing the notes so the link resolves, and keep
+  the generated changelog and compare link below the summary. Edit the
+  published release, never the `header:` template, which cannot know the
+  advisory id.
+- Name the release as a security release in its first sentence. A generic
+  changelog entry such as `fix(authz): …` does not tell an operator to upgrade.
+

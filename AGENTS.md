@@ -28,3 +28,15 @@
 - Name the release as a security release in its first sentence. A generic
   changelog entry such as `fix(authz): …` does not tell an operator to upgrade.
 
+## Release automation
+
+- The `release` environment has no required reviewers: pushing a `v*` tag
+  starts the release without a manual approval. Do not wait for one.
+- The `verify` job is the gate. It refuses a tag whose commit is not an
+  ancestor of `origin/main`, or whose `build / test / lint` and `docker build`
+  checks did not pass on that exact commit. A green pull request is not enough:
+  a rebase merge creates a new commit, so its own push-triggered CI has to pass
+  before tagging.
+- The environment also restricts deployments to `v*` tags. Keep that policy:
+  it is what stops a branch ref from deploying.
+

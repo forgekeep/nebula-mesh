@@ -31,10 +31,16 @@ broaden it.
 ### Current enforcement
 
 - API and Web handlers use actor-aware CA, Network, and Host authorization.
-- Both operator-facing host detail and block operations use the same store
-  policy: check the current active actor and the host's own CA inside the
-  read or block transaction. Only an active admin may bypass CA ownership.
-  An active mesh import still prevents operator blocking.
+- Both operator-facing host detail, block, delete, and both operator routers'
+  host routes use the same store policy: check the current active actor and
+  the host's own CA inside the transaction that reads, blocks, or deletes.
+  Only an active admin may bypass CA ownership. An active mesh import still
+  prevents operator blocking and deletion.
+- Operator-facing host deletion authorizes inside the delete transaction, so a
+  request whose owner is disabled after bearer authentication (or after the
+  Web session was resolved) cannot remove the host or blocklist its
+  certificates. The trusted, operator-less `DeleteHostAndBlockCert` remains
+  available to internal callers only.
 - SQL collection queries scope non-admins to CAs owned by the actor before
   applying caller-supplied filters and limits.
 - The API route-classification test walks the live chi router, so a new GET
@@ -64,9 +70,17 @@ broaden it.
 - `internal/web/tenant_scope_test.go`: Web read and mutation isolation.
 - `internal/{api,web}/host_route_policy_test.go`: live route registration
   and denied foreign host reads/writes (with valid CSRF in the Web case).
-- `internal/store/sqlite_host_operator_test.go`: shared host read/block policy
-  and no revocation-side effects on denial. API and Web adapter matrices live
-  in each package's `host_operator_scope_test.go`.
+- `internal/store/sqlite_host_operator_test.go`: shared host read/block/delete
+  policy and no revocation-side effects on denial, plus refusal to delete an
+  importing Host. API and Web adapter matrices live in each package's
+  `host_operator_scope_test.go`.
+- `internal/api/delete_host_after_disable_test.go`:
+  `TestDeleteHost_SEC_TENANT_001_RejectsOwnerDisabledBeforeMutation` pauses a
+  bearer-authenticated `DELETE /api/v1/hosts/{id}` at the mutation boundary,
+  disables the owner, and requires a rejection with the host, its blocklist
+  entry, the config version, and the audit log unchanged.
+- `internal/web/delete_host_after_disable_test.go` covers the same window for
+  the Web adapter with a live session and CSRF token.
 - `internal/webhook/fanout_test.go`:
   `TestDispatcher_ManagedTargetsAreCAOwnerScopedAndStaticTargetIsGlobal`.
 

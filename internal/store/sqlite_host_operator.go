@@ -29,6 +29,23 @@ func (s *SQLiteStore) BlockHostForOperator(ctx context.Context, operatorID, host
 	})
 }
 
+// DeleteHostForOperator checks policy in the same transaction as revocation
+// and deletion, so an owner disabled after the handler's earlier lookups
+// cannot commit the delete (SEC-TENANT-001). Returns the deleted host for
+// audit and webhook payloads.
+func (s *SQLiteStore) DeleteHostForOperator(ctx context.Context, operatorID, hostID, reason string) (*models.Host, error) {
+	return s.deleteHostWithLoader(ctx, reason, func(tx *sql.Tx) (*models.Host, error) {
+		h, err := s.loadHostForOperator(ctx, tx, operatorID, hostID)
+		if err != nil {
+			return nil, err
+		}
+		if h.Status == models.HostStatusImporting {
+			return nil, ErrHostImportInProgress
+		}
+		return h, nil
+	})
+}
+
 // GetHostForOperator reads the host and its addresses in the same snapshot
 // as the active-operator and CA-ownership check.
 func (s *SQLiteStore) GetHostForOperator(ctx context.Context, operatorID, hostID string) (*models.Host, error) {

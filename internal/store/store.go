@@ -104,6 +104,11 @@ type Store interface {
 	DeleteHost(ctx context.Context, id string) error
 	GetHostForOperator(ctx context.Context, operatorID, hostID string) (*models.Host, error)
 	BlockHostForOperator(ctx context.Context, operatorID, hostID, reason string) (*models.Host, error)
+	// DeleteHostForOperator binds the delete and its certificate revocation to
+	// an active-operator and CA-ownership check inside the same transaction
+	// (SEC-TENANT-001), so an authorization that went stale before the
+	// mutation cannot commit.
+	DeleteHostForOperator(ctx context.Context, operatorID, hostID, reason string) (*models.Host, error)
 	UnblockHost(ctx context.Context, id string) (*models.Host, error)
 	DeleteHostAndBlockCert(ctx context.Context, id, reason string) error
 

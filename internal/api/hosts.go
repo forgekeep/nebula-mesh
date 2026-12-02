@@ -319,37 +319,16 @@ func (s *Server) handleGetHost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteHost(w http.ResponseWriter, r *http.Request) {
+	actor := ActorOf(r.Context())
+	if actor == nil {
+		writeError(w, http.StatusUnauthorized, "missing operator")
+		return
+	}
 	id := chi.URLParam(r, "id")
-	host, err := s.store.GetHost(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "host not found")
-		return
-	}
-	if err != nil {
-		s.logger.Error("get host for delete", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get host")
-		return
-	}
-	ok, err := s.canAccessHost(r.Context(), host)
-	if err != nil {
-		s.logger.Error("authz check", "error", err)
-		writeError(w, http.StatusInternalServerError, "authz check failed")
-		return
-	}
-	if !ok {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	if rejectImportingHost(w, host) {
-		return
-	}
-	if err := s.store.DeleteHostAndBlockCert(r.Context(), id, "host deleted"); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "host not found")
-			return
-		}
-		s.logger.Error("delete host", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to delete host")
+	// The store authorizes and mutates in one transaction, so an owner
+	// disabled between bearerAuth and this call cannot delete the host.
+	host, err := s.store.DeleteHostForOperator(r.Context(), actor.ID, id, "host deleted")
+	if s.writeHostOperationError(w, err, "failed to delete host") {
 		return
 	}
 	s.recordAuditAction(r.Context(), auditHostDelete, id, "")

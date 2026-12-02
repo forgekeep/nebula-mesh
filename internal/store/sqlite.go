@@ -1879,12 +1879,31 @@ func (s *SQLiteStore) UnblockHost(ctx context.Context, id string) (*models.Host,
 }
 
 // DeleteHostAndBlockCert atomically deletes a host and revokes its certificates.
+// It is for trusted callers without an operator identity. Operator-facing
+// adapters must call DeleteHostForOperator instead.
+func (s *SQLiteStore) DeleteHostAndBlockCert(ctx context.Context, id, reason string) error {
+	_, err := s.deleteHostWithLoader(ctx, reason, func(tx *sql.Tx) (*models.Host, error) {
+		h, err := s.scanHost(tx.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM hosts WHERE id = ?`, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get host: %w", err)
+		}
+		return h, nil
+	})
+	return err
+}
+
+// deleteHostWithLoader atomically deletes a host and revokes its certificates.
 // Every network under the host CA is bumped whenever a fingerprint enters the
 // blocklist so peers receive the updated pki.blocklist (GHSA-cm26-5974-52h8).
-func (s *SQLiteStore) DeleteHostAndBlockCert(ctx context.Context, id, reason string) error {
+// The loader runs inside the transaction, so a caller-supplied authorization
+// check and the mutation cannot be separated (SEC-TENANT-001).
+func (s *SQLiteStore) deleteHostWithLoader(ctx context.Context, reason string, load func(*sql.Tx) (*models.Host, error)) (*models.Host, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
+		return nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() {
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
@@ -1892,32 +1911,28 @@ func (s *SQLiteStore) DeleteHostAndBlockCert(ctx context.Context, id, reason str
 		}
 	}()
 
-	row := tx.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM hosts WHERE id = ?`, id)
-	h, err := s.scanHost(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
+	h, err := load(tx)
 	if err != nil {
-		return fmt.Errorf("get host: %w", err)
+		return nil, err
 	}
 
 	hostCAChanged, err := revokeHostCertificatesInTx(ctx, tx, h, reason)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	wasEnrolledLighthouse := h.IsLighthouse && h.Status == models.HostStatusEnrolled
 
-	result, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = ?`, id)
+	result, err := tx.ExecContext(ctx, `DELETE FROM hosts WHERE id = ?`, h.ID)
 	if err != nil {
-		return fmt.Errorf("delete host: %w", err)
+		return nil, fmt.Errorf("delete host: %w", err)
 	}
 	rows, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("delete host rows affected: %w", err)
+		return nil, fmt.Errorf("delete host rows affected: %w", err)
 	}
 	if rows == 0 {
-		return ErrNotFound
+		return nil, ErrNotFound
 	}
 
 	if !hostCAChanged && wasEnrolledLighthouse {
@@ -1925,14 +1940,14 @@ func (s *SQLiteStore) DeleteHostAndBlockCert(ctx context.Context, id, reason str
 			`UPDATE networks SET config_version = config_version + 1 WHERE id = ?`,
 			h.NetworkID,
 		); err != nil {
-			return fmt.Errorf("bump config version: %w", err)
+			return nil, fmt.Errorf("bump config version: %w", err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit delete host: %w", err)
+		return nil, fmt.Errorf("commit delete host: %w", err)
 	}
-	return nil
+	return h, nil
 }
 
 func bumpNetworkConfigVersionsForCA(ctx context.Context, tx *sql.Tx, caID, hostNetworkID string) error {

@@ -1360,20 +1360,15 @@ func (w *Web) writeHostOperationError(rw http.ResponseWriter, r *http.Request, e
 }
 
 func (w *Web) handleHostDelete(rw http.ResponseWriter, r *http.Request) {
-	host, ok := w.loadAccessibleHost(rw, r)
-	if !ok {
+	op := w.session.CurrentOperator(r)
+	if op == nil {
+		http.Redirect(rw, r, "/ui/login", http.StatusSeeOther)
 		return
 	}
-	if rejectWebImportingHost(rw, host) {
-		return
-	}
-	if err := w.store.DeleteHostAndBlockCert(r.Context(), host.ID, "deleted via UI"); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			http.NotFound(rw, r)
-			return
-		}
-		w.logger.Error("delete host", "error", err)
-		http.Error(rw, "Failed to delete host", http.StatusInternalServerError)
+	// Authorize and mutate in one store transaction, as handleHostBlock does,
+	// so an owner disabled mid-request cannot commit the delete.
+	if _, err := w.store.DeleteHostForOperator(r.Context(), op.ID, chi.URLParam(r, "id"), "deleted via UI"); err != nil {
+		w.writeHostOperationError(rw, r, err, "Failed to delete host")
 		return
 	}
 

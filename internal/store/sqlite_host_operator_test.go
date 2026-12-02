@@ -81,6 +81,60 @@ func TestBlockHostForOperatorUsesCurrentHostScope(t *testing.T) {
 	}
 }
 
+// SEC-TENANT-001: the operator-scoped delete authorizes inside the mutation
+// transaction. A denied delete leaves the host, its certificate policy and the
+// published config version untouched; the active owner or admin can delete.
+func TestDeleteHostForOperatorUsesCurrentHostScope(t *testing.T) {
+	for _, role := range []string{"owner", "admin"} {
+		t.Run(role, func(t *testing.T) {
+			s, owner, other, admin, h := seedHostOperatorScope(t)
+			ctx := t.Context()
+			version, err := s.GetNetworkConfigVersion(ctx, h.NetworkID)
+			require.NoError(t, err)
+			for _, denied := range []string{"", "unknown-operator", other} {
+				got, err := s.DeleteHostForOperator(ctx, denied, h.ID, "fixture delete")
+				require.ErrorIs(t, err, ErrHostAccessDenied)
+				require.Nil(t, got)
+			}
+			if role == "admin" {
+				require.NoError(t, s.DisableOperator(ctx, owner))
+				got, err := s.DeleteHostForOperator(ctx, owner, h.ID, "fixture delete")
+				require.ErrorIs(t, err, ErrHostAccessDenied)
+				require.Nil(t, got)
+				owner = admin
+			}
+			_, err = s.GetHost(ctx, h.ID)
+			require.NoError(t, err, "denied delete must keep the host")
+			current, err := s.GetNetworkConfigVersion(ctx, h.NetworkID)
+			require.NoError(t, err)
+			require.Equal(t, version, current)
+			var revoked bool
+			require.NoError(t, s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM blocklist WHERE fingerprint = ?)`, h.CertFingerprint).Scan(&revoked))
+			require.False(t, revoked)
+
+			deleted, err := s.DeleteHostForOperator(ctx, owner, h.ID, "fixture delete")
+			require.NoError(t, err)
+			require.Equal(t, h.ID, deleted.ID)
+			_, err = s.GetHost(ctx, h.ID)
+			require.ErrorIs(t, err, ErrNotFound)
+			require.NoError(t, s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM blocklist WHERE fingerprint = ?)`, h.CertFingerprint).Scan(&revoked))
+			require.True(t, revoked)
+		})
+	}
+}
+
+// SEC-TENANT-001: an active mesh import owns the host lifecycle, so the
+// operator-scoped delete refuses to remove the host.
+func TestDeleteHostForOperatorRefusesImportingHost(t *testing.T) {
+	s, owner, _, _, h := seedHostOperatorScope(t)
+	require.NoError(t, s.UpdateHostStatus(t.Context(), h.ID, models.HostStatusImporting))
+	deleted, err := s.DeleteHostForOperator(t.Context(), owner, h.ID, "fixture delete")
+	require.ErrorIs(t, err, ErrHostImportInProgress)
+	require.Nil(t, deleted)
+	_, err = s.GetHost(t.Context(), h.ID)
+	require.NoError(t, err)
+}
+
 func seedHostOperatorScope(t *testing.T) (s *SQLiteStore, owner, other, admin string, h *models.Host) {
 	t.Helper()
 	fixture := newCAScopedVersionFixture(t)

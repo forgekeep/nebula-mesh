@@ -1789,8 +1789,26 @@ func (s *SQLiteStore) blockHostWithLoader(ctx context.Context, reason string, lo
 
 // UnblockHost atomically marks a blocked host as pending. A finalized mesh
 // import can explicitly reauthorize its current identity. Other hosts enroll
-// with a new certificate, and all previous certificates stay revoked.
+// with a new certificate, and all previous certificates stay revoked. It is
+// for trusted callers without an operator identity; operator-facing adapters
+// must call UnblockHostForOperator instead.
 func (s *SQLiteStore) UnblockHost(ctx context.Context, id string) (*models.Host, error) {
+	return s.unblockHostWithLoader(ctx, func(tx *sql.Tx) (*models.Host, error) {
+		h, err := s.scanHost(tx.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM hosts WHERE id = ?`, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get host: %w", err)
+		}
+		return h, nil
+	})
+}
+
+// unblockHostWithLoader atomically unblocks a host. The loader runs inside the
+// transaction, so a caller-supplied authorization check and the state change
+// cannot be separated (SEC-TENANT-001).
+func (s *SQLiteStore) unblockHostWithLoader(ctx context.Context, load func(*sql.Tx) (*models.Host, error)) (*models.Host, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
@@ -1801,13 +1819,9 @@ func (s *SQLiteStore) UnblockHost(ctx context.Context, id string) (*models.Host,
 		}
 	}()
 
-	row := tx.QueryRowContext(ctx, `SELECT `+hostColumns+` FROM hosts WHERE id = ?`, id)
-	h, err := s.scanHost(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	h, err := load(tx)
 	if err != nil {
-		return nil, fmt.Errorf("get host: %w", err)
+		return nil, err
 	}
 
 	if h.Status != models.HostStatusBlocked {
@@ -1820,13 +1834,13 @@ func (s *SQLiteStore) UnblockHost(ctx context.Context, id string) (*models.Host,
 			SELECT 1 FROM mesh_import_snapshots AS snapshot
 			JOIN mesh_imports AS import ON import.id = snapshot.mesh_import_id
 			WHERE snapshot.host_id = ? AND import.status = 'finalized'
-		)`, id).Scan(&imported); err != nil {
+		)`, h.ID).Scan(&imported); err != nil {
 		return nil, fmt.Errorf("check host import for unblock: %w", err)
 	}
 
 	if imported && h.CertFingerprint != "" {
 		deleted, err := tx.ExecContext(ctx, `DELETE FROM blocklist WHERE fingerprint = ? AND host_id = ? AND ca_id = ?`,
-			h.CertFingerprint, id, h.CAID)
+			h.CertFingerprint, h.ID, h.CAID)
 		if err != nil {
 			return nil, fmt.Errorf("remove from blocklist: %w", err)
 		}
@@ -1841,14 +1855,14 @@ func (s *SQLiteStore) UnblockHost(ctx context.Context, id string) (*models.Host,
 		}
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM enrollment_tokens WHERE host_id = ? AND used = 0`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM enrollment_tokens WHERE host_id = ? AND used = 0`, h.ID); err != nil {
 		return nil, fmt.Errorf("invalidate enrollment tokens before unblock: %w", err)
 	}
 	if !imported {
 		if _, err := revokeHostCertificatesInTx(ctx, tx, h, "host unblocked for enrollment"); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE certificates SET is_current = 0 WHERE host_id = ? AND is_current = 1`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE certificates SET is_current = 0 WHERE host_id = ? AND is_current = 1`, h.ID); err != nil {
 			return nil, fmt.Errorf("retire certificate before enrollment: %w", err)
 		}
 	}
@@ -1859,7 +1873,7 @@ func (s *SQLiteStore) UnblockHost(ctx context.Context, id string) (*models.Host,
 		cert_expires_at = CASE WHEN ? THEN cert_expires_at ELSE NULL END,
 		signing_pub_pem = CASE WHEN ? THEN signing_pub_pem ELSE NULL END,
 		prev_cert_fingerprint = NULL, cert_rotated_at = NULL
-		WHERE id = ?`, models.HostStatusPending, time.Now(), imported, imported, imported, id); err != nil {
+		WHERE id = ?`, models.HostStatusPending, time.Now(), imported, imported, imported, h.ID); err != nil {
 		return nil, fmt.Errorf("unblock host: %w", err)
 	}
 

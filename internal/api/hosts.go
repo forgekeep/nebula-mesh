@@ -382,38 +382,16 @@ func (s *Server) writeHostOperationError(w http.ResponseWriter, err error, messa
 }
 
 func (s *Server) handleUnblockHost(w http.ResponseWriter, r *http.Request) {
+	actor := ActorOf(r.Context())
+	if actor == nil {
+		writeError(w, http.StatusUnauthorized, "missing operator")
+		return
+	}
 	id := chi.URLParam(r, "id")
-	existing, err := s.store.GetHost(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "host not found")
-		return
-	}
-	if err != nil {
-		s.logger.Error("get host for unblock", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get host")
-		return
-	}
-	ok, err := s.canAccessHost(r.Context(), existing)
-	if err != nil {
-		s.logger.Error("authz check", "error", err)
-		writeError(w, http.StatusInternalServerError, "authz check failed")
-		return
-	}
-	if !ok {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	if rejectImportingHost(w, existing) {
-		return
-	}
-	host, err := s.store.UnblockHost(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "host not found")
-		return
-	}
-	if err != nil {
-		s.logger.Error("unblock host", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to unblock host")
+	// The store authorizes and mutates in one transaction, so an owner
+	// disabled between bearerAuth and this call cannot unblock the host.
+	host, err := s.store.UnblockHostForOperator(r.Context(), actor.ID, id)
+	if s.writeHostOperationError(w, err, "failed to unblock host") {
 		return
 	}
 	s.recordAuditAction(r.Context(), auditHostUnblock, id, "")

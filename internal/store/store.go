@@ -109,6 +109,10 @@ type Store interface {
 	// (SEC-TENANT-001), so an authorization that went stale before the
 	// mutation cannot commit.
 	DeleteHostForOperator(ctx context.Context, operatorID, hostID, reason string) (*models.Host, error)
+	// UnblockHostForOperator binds reauthorizing a blocked host to an
+	// active-operator and CA-ownership check inside the same transaction
+	// (SEC-TENANT-001), so a stale authorization cannot commit.
+	UnblockHostForOperator(ctx context.Context, operatorID, hostID string) (*models.Host, error)
 	UnblockHost(ctx context.Context, id string) (*models.Host, error)
 	DeleteHostAndBlockCert(ctx context.Context, id, reason string) error
 

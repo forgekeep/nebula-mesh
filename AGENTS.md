@@ -21,6 +21,10 @@
   an operator must take (target version, migration, configuration), and a link
   to the published advisory:
   `**Security advisory:** [GHSA-…](https://github.com/forgekeep/nebula-mesh/security/advisories/GHSA-…)`.
+- A security fix without an advisory of its own must say so and name the
+  advisory whose class it closes (`v0.23.9` does this for the unblock route).
+  Do not imply that the advisory covers the route or that it lists a patched
+  version it does not.
 - Publish the advisory before editing the notes so the link resolves, and keep
   the generated changelog and compare link below the summary. Edit the
   published release, never the `header:` template, which cannot know the

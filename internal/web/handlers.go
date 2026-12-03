@@ -1576,7 +1576,7 @@ func (w *Web) renderMobileBundle(rw http.ResponseWriter, r *http.Request, host *
 	if err != nil {
 		// Durable revocation (GHSA-339v-266x-79xr): a blocked host or a disabled
 		// operator's host must not get a fresh mobile cert.
-		if errors.Is(err, revocation.ErrHostBlocked) || errors.Is(err, revocation.ErrOperatorDisabled) {
+		if errors.Is(err, revocation.ErrHostBlocked) || errors.Is(err, revocation.ErrOperatorDisabled) || errors.Is(err, store.ErrCARetired) {
 			http.Error(rw, "Mobile bundle denied: "+err.Error(), http.StatusForbidden)
 			return
 		}

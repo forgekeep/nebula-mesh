@@ -55,7 +55,7 @@ func (s *Server) handleMobileBundle(w http.ResponseWriter, r *http.Request) {
 	// this check as a backstop for the web handler.
 	if err := s.checkIssuanceAllowed(r.Context(), host); err != nil {
 		switch {
-		case errors.Is(err, errHostBlocked), errors.Is(err, errOperatorDisabled):
+		case errors.Is(err, errHostBlocked), errors.Is(err, errOperatorDisabled), errors.Is(err, store.ErrCARetired):
 			s.recordAuditAction(r.Context(), auditHostMobileBundleForbidden, host.ID, "revoked: "+err.Error())
 			writeError(w, http.StatusForbidden, "mobile-bundle denied: "+err.Error())
 		default:
@@ -69,6 +69,10 @@ func (s *Server) handleMobileBundle(w http.ResponseWriter, r *http.Request) {
 
 	if errors.Is(err, mobilebundle.ErrNotMobile) {
 		writeError(w, http.StatusBadRequest, "host is not a mobile host")
+		return
+	}
+	if errors.Is(err, store.ErrCARetired) {
+		writeError(w, http.StatusForbidden, store.ErrCARetired.Error())
 		return
 	}
 	if err != nil {

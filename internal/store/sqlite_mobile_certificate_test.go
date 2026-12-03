@@ -57,6 +57,35 @@ func TestSaveCertificateIfIssuanceAllowed_SEC_PERSIST_001RejectsDisabledOwner(t 
 	}
 }
 
+func TestMobileCertificate_SEC_PERSIST_001RetiredIssuerKeepsExistingCertificate(t *testing.T) {
+	s, host, _ := mobileCertificateFixture(t)
+	ctx := t.Context()
+	now := time.Now()
+	requireStoreTestNoError(t, s.SaveCertificateAndEnrollHost(ctx, host.ID, []byte("old-cert"), "old-fp", now, now.Add(time.Hour)))
+	host, err := s.GetHost(ctx, host.ID)
+	requireStoreTestNoError(t, err)
+	requireStoreTestNoError(t, s.UpdateCAStatus(ctx, host.CAID, models.CAStatusRetired))
+
+	err = s.SaveCertificateIfIssuanceAllowed(ctx, host,
+		[]byte("new-cert"), "new-fp", now, now.Add(time.Hour), func([]string) error {
+			t.Error("render called for a retired issuer")
+			return nil
+		})
+	if !errors.Is(err, ErrCARetired) {
+		t.Fatalf("persist certificate: got %v, want ErrCARetired", err)
+	}
+	cert, err := s.GetCertificateInfo(ctx, host.ID)
+	requireStoreTestNoError(t, err)
+	if cert.Fingerprint != "old-fp" {
+		t.Fatalf("current fingerprint = %q, want old-fp", cert.Fingerprint)
+	}
+	blocklist, err := s.GetBlocklistForCA(ctx, host.CAID)
+	requireStoreTestNoError(t, err)
+	if len(blocklist) != 0 {
+		t.Fatalf("retirement added blocklist entries: %v", blocklist)
+	}
+}
+
 func TestMobileCertificate_SEC_PERSIST_001RenderFailureRollsBackRevocation(t *testing.T) {
 	s, host, _ := mobileCertificateFixture(t)
 	ctx := t.Context()

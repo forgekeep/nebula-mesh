@@ -192,17 +192,22 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.metrics.recordSignature(host.CAID)
 			// Save outside CA lock — DB I/O does not need CA access
-			if saveErr := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter); saveErr != nil {
+			saveErr := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter)
+			switch {
+			case errors.Is(saveErr, store.ErrCARetired):
+				s.metrics.recordRenewal(resultDenied)
+			case saveErr != nil:
 				s.metrics.recordRenewal(resultError)
 				s.logger.Error("save renewed cert", "host", host.Name, "error", saveErr)
 				writeError(w, http.StatusInternalServerError, "failed to save renewed certificate")
 				return
+			default:
+				s.metrics.recordRenewal(resultOK)
+				certStr := string(signed.certPEM)
+				resp.CertificatePEM = &certStr
+				needsCABundle = true
+				s.logger.Info("certificate renewed", "host", host.Name)
 			}
-			s.metrics.recordRenewal(resultOK)
-			certStr := string(signed.certPEM)
-			resp.CertificatePEM = &certStr
-			needsCABundle = true
-			s.logger.Info("certificate renewed", "host", host.Name)
 		}
 	}
 

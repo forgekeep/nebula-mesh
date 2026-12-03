@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,7 +13,34 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/forgekeep/nebula-mesh/internal/models"
+	"github.com/forgekeep/nebula-mesh/internal/store"
 )
+
+func TestMobileBundle_SEC_PERSIST_001_RejectsRetiredCA(t *testing.T) {
+	srv, st := newTestServer(t)
+	ctx := t.Context()
+	host := &models.Host{
+		ID: "retired-mobile", NetworkID: createNetwork(t, srv),
+		Name: "phone", NebulaIPs: []string{"192.168.100.50"},
+		Kind: models.HostKindMobile, Role: models.HostRoleHost, Status: models.HostStatusPending, CAID: srv.defaultCAID,
+	}
+	if err := st.CreateHost(ctx, host); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateCAStatus(ctx, host.CAID, models.CAStatusRetired); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/"+host.ID+"/mobile-bundle", nil)
+	authRequest(req)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("mobile bundle under retired CA: got HTTP %d, want 403", rec.Code)
+	}
+	if _, err := st.GetCertificateInfo(ctx, host.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("get certificate after denied issuance: got %v, want not found", err)
+	}
+}
 
 // TestHandleMobileBundle_Success verifies the handler generates a mobile bundle
 // for a mobile host and returns YAML with proper content-type header.

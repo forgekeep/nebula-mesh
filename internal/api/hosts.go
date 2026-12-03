@@ -496,11 +496,19 @@ func (s *Server) handleRotateCert(w http.ResponseWriter, r *http.Request) {
 	}
 	signed, err := s.signHostCert(r.Context(), host, certInfo, s.now())
 	if err != nil {
+		if errors.Is(err, store.ErrCARetired) {
+			writeError(w, http.StatusForbidden, store.ErrCARetired.Error())
+			return
+		}
 		s.logger.Error("sign cert for rotate-cert", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to sign new cert")
 		return
 	}
 	if err := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter); err != nil {
+		if errors.Is(err, store.ErrCARetired) {
+			writeError(w, http.StatusForbidden, store.ErrCARetired.Error())
+			return
+		}
 		if errors.Is(err, store.ErrIssuanceNotAllowed) {
 			writeError(w, http.StatusConflict, "host certificate or status changed during rotation")
 			return

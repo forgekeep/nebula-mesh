@@ -2760,17 +2760,19 @@ func (s *SQLiteStore) updateHostCertificateInTx(
 
 // saveCertificateInTx saves a certificate within an existing transaction.
 func (s *SQLiteStore) saveCertificateInTx(ctx context.Context, tx *sql.Tx, hostID, fp string, certPEM []byte, notBefore, notAfter time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE certificates SET is_current = 0 WHERE host_id = ?`, hostID)
-	if err != nil {
-		return fmt.Errorf("unmark current: %w", err)
-	}
-
-	// Inherit ca_id from the host so the startup invariant (no empty ca_id
-	// rows across networks/hosts/certificates/blocklist) holds after enroll /
-	// rotate / mobile-bundle paths complete.
+	// Recheck the issuer in the transaction that publishes the certificate.
 	var caID string
-	if err := tx.QueryRowContext(ctx, `SELECT ca_id FROM hosts WHERE id = ?`, hostID).Scan(&caID); err != nil {
-		return fmt.Errorf("get host ca_id for cert insert: %w", err)
+	var retired bool
+	if err := tx.QueryRowContext(ctx, `SELECT h.ca_id, EXISTS (
+		SELECT 1 FROM cas c WHERE c.id = h.ca_id AND c.status = ?
+	) FROM hosts h WHERE h.id = ?`, models.CAStatusRetired, hostID).Scan(&caID, &retired); err != nil {
+		return fmt.Errorf("get issuer state for cert insert: %w", err)
+	}
+	if retired {
+		return ErrCARetired
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE certificates SET is_current = 0 WHERE host_id = ?`, hostID); err != nil {
+		return fmt.Errorf("unmark current: %w", err)
 	}
 
 	prefix := hostID
@@ -2778,7 +2780,7 @@ func (s *SQLiteStore) saveCertificateInTx(ctx context.Context, tx *sql.Tx, hostI
 		prefix = prefix[:8]
 	}
 	id := fmt.Sprintf("cert_%s_%d", prefix, time.Now().UnixNano())
-	_, err = tx.ExecContext(ctx,
+	_, err := tx.ExecContext(ctx,
 		`INSERT INTO certificates (id, host_id, ca_id, fingerprint, pem, not_before, not_after, is_current, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		id, hostID, caID, fp, string(certPEM), notBefore, notAfter, time.Now(),

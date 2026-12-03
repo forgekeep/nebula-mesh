@@ -13,7 +13,7 @@ import (
 
 // OpenCAForTest is visible only to this package's external envelope tests.
 func OpenCAForTest(ctx context.Context, r *CAResolver, id string) (*CAManager, error) {
-	return r.openCA(ctx, id)
+	return r.openCA(ctx, id, false)
 }
 
 // SEC-SECRET-001: observe the actual owned slice after PKI operations return.

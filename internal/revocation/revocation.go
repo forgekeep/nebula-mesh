@@ -28,14 +28,8 @@ var (
 
 // CheckIssuanceAllowed reports whether a certificate may be (re-)issued for
 // host. It rejects issuance when the host has been blocked or when the operator
-// that owns the host's CA has been disabled, so that blocking a host or
-// offboarding an operator is durable across re-enroll, renewal, and mobile
-// bundle regeneration.
-//
-// CA retirement is deliberately not checked: CAStatusRetired is not set by any
-// production path (rotation uses predecessor/successor links plus trust
-// bundles), and a retired-CA guard would risk breaking renewals during a
-// rotation grace window for no current benefit.
+// that owns the host's CA has been disabled. A retired CA cannot issue new
+// certificates, but rotation alone does not retire the predecessor.
 func CheckIssuanceAllowed(ctx context.Context, s store.Store, host *models.Host) error {
 	if host.Status == models.HostStatusBlocked {
 		return ErrHostBlocked
@@ -48,6 +42,9 @@ func CheckIssuanceAllowed(ctx context.Context, s store.Store, host *models.Host)
 	ca, err := s.GetCA(ctx, host.CAID)
 	if err != nil {
 		return fmt.Errorf("issuance check: resolve CA %s: %w", host.CAID, err)
+	}
+	if ca.Status == models.CAStatusRetired {
+		return store.ErrCARetired
 	}
 	op, err := s.GetOperator(ctx, ca.OwnerOperatorID)
 	if err != nil {

@@ -112,7 +112,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	// fingerprint-keyed blocklist that is only consulted at poll time.
 	if err := s.checkIssuanceAllowed(r.Context(), host); err != nil {
 		switch {
-		case errors.Is(err, errHostBlocked), errors.Is(err, errOperatorDisabled):
+		case errors.Is(err, errHostBlocked), errors.Is(err, errOperatorDisabled), errors.Is(err, store.ErrCARetired):
 			s.metrics.recordEnrollment(resultDenied)
 			s.logger.Warn("enrollment denied", "host", host.ID, "reason", err.Error())
 			writeError(w, http.StatusForbidden, "enrollment denied: "+err.Error())
@@ -167,6 +167,11 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		Groups: host.Groups, Duration: pki.DefaultAgentCertDuration,
 	})
 	if err != nil {
+		if errors.Is(err, store.ErrCARetired) {
+			s.metrics.recordEnrollment(resultDenied)
+			writeError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		s.metrics.recordEnrollment(resultError)
 		s.logger.Error("sign certificate", "error", err)
 		writeError(w, http.StatusInternalServerError, "enrollment failed")
@@ -211,6 +216,11 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, store.ErrIssuanceNotAllowed) {
 			s.metrics.recordEnrollment(resultDenied)
 			writeError(w, http.StatusForbidden, "host is blocked")
+			return
+		}
+		if errors.Is(err, store.ErrCARetired) {
+			s.metrics.recordEnrollment(resultDenied)
+			writeError(w, http.StatusForbidden, err.Error())
 			return
 		}
 		s.metrics.recordEnrollment(resultError)

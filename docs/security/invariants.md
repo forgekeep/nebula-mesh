@@ -556,6 +556,9 @@ leave a weaker or partially applied security state.
   state cannot override it.
 - A failed transition must preserve the last valid state. Partial data must not
   become externally visible or usable for authorization.
+- A retired CA cannot issue host certificates. Issuance checks the issuer at
+  signing and again in the certificate write transaction. Retirement does not
+  revoke certificates already issued, and rotation alone does not retire a CA.
 - Security migrations must be repeatable, preserve constraints, and fail
   loudly when legacy data cannot be transformed safely.
 

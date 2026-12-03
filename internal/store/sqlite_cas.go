@@ -18,6 +18,9 @@ const (
 	sqliteConstraintUnique     = 2067
 )
 
+// ErrCARetired means the issuer no longer permits new certificates.
+var ErrCARetired = errors.New("certificate authority is retired")
+
 func scanCA(scanner interface {
 	Scan(dest ...any) error
 }) (*models.CA, error) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/forgekeep/nebula-mesh/internal/keystore"
 	"github.com/forgekeep/nebula-mesh/internal/models"
+	"github.com/forgekeep/nebula-mesh/internal/store"
 )
 
 // CAStore is the subset of the application store interface required by
@@ -34,7 +35,7 @@ func NewCAResolver(store CAStore, master *keystore.Master) *CAResolver {
 // SignHost signs a host certificate and returns it with the public issuer PEM
 // from the same CA snapshot. No decrypted manager crosses the PKI boundary.
 func (r *CAResolver) SignHost(ctx context.Context, caID string, req SignRequest) (cert.Certificate, []byte, error) {
-	return signWithCA(r.loadByID(ctx, caID), req)
+	return signWithCA(r.loadByID(ctx, caID, true), req)
 }
 
 type loadedCA struct {
@@ -61,7 +62,7 @@ func signWithCA(loaded loadedCA, req SignRequest) (cert.Certificate, []byte, err
 // VerifyCAKey verifies that the persisted CA's key decrypts and matches its
 // certificate, then clears the owned plaintext before returning.
 func (r *CAResolver) VerifyCAKey(ctx context.Context, caID string) error {
-	return verifyLoadedCA(r.loadByID(ctx, caID))
+	return verifyLoadedCA(r.loadByID(ctx, caID, false))
 }
 
 func verifyLoadedCA(loaded loadedCA) error {
@@ -69,12 +70,12 @@ func verifyLoadedCA(loaded loadedCA) error {
 	return loaded.err
 }
 
-func (r *CAResolver) loadByID(ctx context.Context, caID string) loadedCA {
-	manager, err := r.openCA(ctx, caID)
+func (r *CAResolver) loadByID(ctx context.Context, caID string, forSigning bool) loadedCA {
+	manager, err := r.openCA(ctx, caID, forSigning)
 	return loadedCA{manager: manager, err: err}
 }
 
-func (r *CAResolver) openCA(ctx context.Context, caID string) (*CAManager, error) {
+func (r *CAResolver) openCA(ctx context.Context, caID string, forSigning bool) (*CAManager, error) {
 	if r == nil {
 		return nil, fmt.Errorf("CAResolver is nil")
 	}
@@ -84,6 +85,9 @@ func (r *CAResolver) openCA(ctx context.Context, caID string) (*CAManager, error
 	c, err := r.store.GetCA(ctx, caID)
 	if err != nil {
 		return nil, fmt.Errorf("load CA %s: %w", caID, err)
+	}
+	if forSigning && c.Status == models.CAStatusRetired {
+		return nil, store.ErrCARetired
 	}
 	// Try the ca_id-bound envelope first; fall back to nil AAD for
 	// envelopes sealed before the binding existed. The fallback does not

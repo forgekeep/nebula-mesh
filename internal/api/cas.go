@@ -330,7 +330,11 @@ func (s *Server) handleDeleteCA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "the default CA cannot be deleted")
 		return
 	}
-	if err := s.store.DeleteCA(r.Context(), id); err != nil {
+	if err := s.store.DeleteCAForOperator(r.Context(), ActorOf(r.Context()).ID, id); err != nil {
+		if errors.Is(err, store.ErrCAAccessDenied) {
+			writeError(w, http.StatusForbidden, "you cannot delete this CA")
+			return
+		}
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}

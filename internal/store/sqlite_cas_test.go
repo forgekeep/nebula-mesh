@@ -82,11 +82,34 @@ func TestDeleteCA_SucceedsWhenUnreferenced(t *testing.T) {
 	s := newTestStore(t)
 	seedCA(t, s, "ca-free")
 
-	if err := s.DeleteCA(context.Background(), "ca-free"); err != nil {
+	if err := s.DeleteCAForOperator(context.Background(), "op-ca-free", "ca-free"); err != nil {
 		t.Fatalf("DeleteCA on unreferenced CA: %v", err)
 	}
 	if _, err := s.GetCA(context.Background(), "ca-free"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("GetCA after delete: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteCA_SEC_TENANT_001_RequiresActiveOwnerOrAdmin(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	seedCA(t, s, "ca-retained")
+	seedCA(t, s, "ca-foreign")
+	owner := "op-ca-retained"
+	if err := s.DisableOperator(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	for _, actor := range []string{owner, "op-ca-foreign", ""} {
+		if err := s.DeleteCAForOperator(ctx, actor, "ca-retained"); !errors.Is(err, ErrCAAccessDenied) {
+			t.Fatalf("delete as %q: got %v, want access denied", actor, err)
+		}
+	}
+	if _, err := s.GetCA(ctx, "ca-retained"); err != nil {
+		t.Fatalf("CA missing after denied deletes: %v", err)
+	}
+	mustExecStore(t, s, `UPDATE operators SET role = 'admin' WHERE id = ?`, "op-ca-foreign")
+	if err := s.DeleteCAForOperator(ctx, "op-ca-foreign", "ca-retained"); err != nil {
+		t.Fatalf("delete as active admin: %v", err)
 	}
 }
 
@@ -99,7 +122,7 @@ func TestDeleteCA_IgnoresEmptyCAIDRows(t *testing.T) {
 	// A legacy row carrying the default empty ca_id.
 	mustExecStore(t, s, `INSERT INTO blocklist (fingerprint, ca_id) VALUES (?, ?)`, "bl-legacy", "")
 
-	if err := s.DeleteCA(context.Background(), "ca-empty"); err != nil {
+	if err := s.DeleteCAForOperator(context.Background(), "op-ca-empty", "ca-empty"); err != nil {
 		t.Fatalf("DeleteCA blocked by an empty-ca_id row: %v", err)
 	}
 }
@@ -117,7 +140,7 @@ func TestDeleteCA_ReportsAllBlockers(t *testing.T) {
 	}
 	mustExecStore(t, s, `INSERT INTO blocklist (fingerprint, ca_id) VALUES (?, ?)`, "bl-fp1", caID)
 
-	err := s.DeleteCA(context.Background(), caID)
+	err := s.DeleteCAForOperator(context.Background(), "op-"+caID, caID)
 	if err == nil {
 		t.Fatal("DeleteCA succeeded while network and blocklist referenced the CA")
 	}
@@ -214,7 +237,7 @@ func TestDeleteCA_RefusesWhileReferenced(t *testing.T) {
 			seedCA(t, s, caID)
 			tc.seedRef(t, s)
 
-			err := s.DeleteCA(context.Background(), caID)
+			err := s.DeleteCAForOperator(context.Background(), "op-"+caID, caID)
 			if err == nil {
 				t.Fatalf("DeleteCA succeeded while a %s referenced the CA — orphan created", tc.name)
 			}

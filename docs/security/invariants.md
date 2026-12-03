@@ -31,6 +31,8 @@ broaden it.
 ### Current enforcement
 
 - API and Web handlers use actor-aware CA, Network, and Host authorization.
+- Both operator-facing CA delete routes authorize the current active owner or
+  admin in the transaction that checks references and deletes the CA.
 - Both operator-facing host detail, block, delete, unblock, and both operator
   routers' host routes use the same store policy: check the current active
   actor and the host's own CA inside the transaction that reads, blocks,

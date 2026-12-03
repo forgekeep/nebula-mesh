@@ -50,7 +50,7 @@ type Store interface {
 	ListCAsApproachingExpiry(ctx context.Context, thresholdRatio float64) ([]*models.CA, error)
 	FindCAByPredecessor(ctx context.Context, predecessorID string) (*models.CA, error)
 	UpdateCAStatus(ctx context.Context, id string, status models.CAStatus) error
-	DeleteCA(ctx context.Context, id string) error
+	DeleteCAForOperator(ctx context.Context, operatorID, caID string) error
 
 	// Webhook subscriptions
 	CreateWebhookSubscription(ctx context.Context, sub *models.WebhookSubscription) error

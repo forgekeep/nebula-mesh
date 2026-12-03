@@ -503,15 +503,22 @@ func (w *Web) handleCADelete(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := w.store.DeleteCA(r.Context(), c.ID); err != nil {
+	op := w.session.CurrentOperator(r)
+	if op == nil {
+		http.Redirect(rw, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	if err := w.store.DeleteCAForOperator(r.Context(), op.ID, c.ID); err != nil {
+		if errors.Is(err, store.ErrCAAccessDenied) {
+			http.Error(rw, "you cannot delete this CA", http.StatusForbidden)
+			return
+		}
 		// Common case: still attached to one or more networks. Surface
 		// the store-layer message inline rather than a generic 500.
 		redirectCAError(rw, r, c.ID, http.StatusText(http.StatusConflict)+": "+err.Error())
 		return
 	}
-	if op := w.session.CurrentOperator(r); op != nil {
-		_ = w.store.AddAuditEntry(r.Context(), op.Username, "ca.deleted", c.ID, c.Name)
-	}
+	_ = w.store.AddAuditEntry(r.Context(), op.Username, "ca.deleted", c.ID, c.Name)
 	http.Redirect(rw, r, "/ui/cas", http.StatusSeeOther)
 }
 

@@ -219,7 +219,11 @@ func (s *SQLiteStore) UpdateCAStatus(ctx context.Context, id string, status mode
 	return nil
 }
 
-// DeleteCA removes a CA row. ca_id is a plain column on networks, hosts,
+// ErrCAAccessDenied means the current operator cannot delete this CA.
+var ErrCAAccessDenied = errors.New("CA access denied")
+
+// DeleteCAForOperator removes a CA owned by the active operator or accessible
+// to an active admin. ca_id is a plain column on networks, hosts,
 // certificates, and blocklist with no DB-level foreign key (it defaults to the
 // empty string for pre-multi-CA rows), so referential integrity is enforced
 // here: the call refuses while any of those tables still references the CA.
@@ -228,11 +232,10 @@ func (s *SQLiteStore) UpdateCAStatus(ctx context.Context, id string, status mode
 // then 500). Each table is checked independently because they can reference a
 // CA in isolation, e.g. a blocklist row whose host was deleted via ON DELETE
 // SET NULL, or a host whose ca_id diverged from its network's.
-func (s *SQLiteStore) DeleteCA(ctx context.Context, id string) error {
-	// BEGIN IMMEDIATE acquires the write lock up front so the reference
-	// checks and the DELETE see a consistent snapshot — a concurrent
-	// INSERT referencing this CA between the last check and the DELETE
-	// would otherwise orphan the child row (#295).
+func (s *SQLiteStore) DeleteCAForOperator(ctx context.Context, operatorID, id string) error {
+	// Authorization and reference checks share a snapshot with the delete.
+	// SQLite refuses to upgrade that snapshot to a write after a concurrent
+	// commit changes it, so a stale authorization cannot succeed.
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -242,9 +245,17 @@ func (s *SQLiteStore) DeleteCA(ctx context.Context, id string) error {
 			slog.Error("rollback", "error", err)
 		}
 	}()
-	// Escalate to a write lock immediately.
-	if _, err := tx.ExecContext(ctx, `SELECT 1`); err != nil {
-		return fmt.Errorf("acquire lock: %w", err)
+	var allowed bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM operators o JOIN cas c ON c.id = ?
+		WHERE o.id = ? AND o.status = ?
+		AND (o.role = ? OR (o.role = ? AND c.owner_operator_id = o.id))
+	)`, id, operatorID, models.OperatorStatusActive, models.OperatorRoleAdmin, models.OperatorRoleUser).Scan(&allowed)
+	if err != nil {
+		return fmt.Errorf("authorize CA delete: %w", err)
+	}
+	if !allowed {
+		return ErrCAAccessDenied
 	}
 
 	checks := []struct {

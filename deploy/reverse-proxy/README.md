@@ -30,6 +30,30 @@ If the proxy connects from a non-loopback address, add that proxy's CIDR
 to `rate_limit.trusted_proxies`. Do not add client networks: only trusted
 direct peers may supply the rate-limit identity through `X-Forwarded-For`.
 
+## Caddy admin socket
+
+The example puts Caddy's admin API on a Unix socket in a directory only the
+Caddy service account and root can traverse. For the standard `caddy.service`,
+add this drop-in with `sudo systemctl edit caddy`:
+
+```ini
+[Service]
+RuntimeDirectory=nebula-caddy-admin
+RuntimeDirectoryMode=0700
+ExecReload=
+ExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile --address unix//run/nebula-caddy-admin/admin.sock --force
+```
+
+Adjust the executable and config paths if your distribution uses different
+paths. Merge the `admin` option into the single global options block in
+your active Caddyfile. Then run `sudo systemctl daemon-reload` and
+`sudo systemctl restart caddy` to move the running API off TCP. Use
+`sudo systemctl reload caddy` for subsequent edits. When running Caddy
+without systemd, provision the socket's parent directory as mode `0700`,
+owned by the Caddy service account, before starting it.
+
+An upgrade of `nebula-mgmt` updates the example, not your active Caddyfile.
+
 ## Optional: mTLS on the UI only (issue #69)
 
 Each of the three snippets ships a commented-out block that gates the

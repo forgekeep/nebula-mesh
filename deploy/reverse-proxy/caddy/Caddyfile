@@ -1,8 +1,9 @@
 # nebula-mgmt — opinionated Caddy reverse-proxy snippet.
 #
-# Drop this into /etc/caddy/Caddyfile (or include from your existing
-# Caddyfile) and replace `mgmt.example.com`. Caddy will automatically
-# obtain and renew a Let's Encrypt certificate.
+# Copy this into /etc/caddy/Caddyfile and replace `mgmt.example.com`.
+# If adding this site to an existing Caddyfile, merge the admin setting
+# into its single global options block. See ../README.md for the required
+# systemd runtime directory and the one-time restart.
 #
 # Reload after editing:
 #   sudo systemctl reload caddy
@@ -10,6 +11,10 @@
 # In server.yml, set `rate_limit.trust_proxy_header: true` so the
 # management server's rate limiter keys on the real client IP instead
 # of Caddy's loopback.
+
+{
+    admin unix//run/nebula-caddy-admin/admin.sock
+}
 
 mgmt.example.com {
     encode gzip

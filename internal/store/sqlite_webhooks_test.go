@@ -164,7 +164,8 @@ func TestMigration035_SEC_TENANT_001_ClearsOnlyNonAdminPrivateFlags(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	applyMigrationsBefore(t, s, "035_restrict_legacy_private_webhooks.up.sql")
+	// v0.7.1 is the last release that accepted the flag from non-admins.
+	applyMigrationsBefore(t, s, "023_mesh_import.up.sql")
 	seedWebhookOwner(t, s, "admin-owner")
 	seedWebhookOwner(t, s, "legacy-owner")
 	mustExecStore(t, s, `UPDATE operators SET role = 'user' WHERE id = 'legacy-owner'`)

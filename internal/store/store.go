@@ -217,6 +217,7 @@ type Store interface {
 	EnableOperator(ctx context.Context, id string) error
 
 	// Operator TOTP / recovery codes
+	ReserveOperatorSecondFactorAttempt(ctx context.Context, id string, now time.Time, window time.Duration, limit int) (bool, error)
 	SetOperatorTOTP(ctx context.Context, id, secret string, enabled bool) error
 	// ConsumeOperatorTOTPTimestep atomically records the TOTP timestep a
 	// code was accepted at, rejecting (ErrTOTPReplayed) any timestep at or

@@ -36,6 +36,12 @@ func (s totpConsumeErrStore) ConsumeOperatorTOTPTimestep(ctx context.Context, id
 // code and reports whether it ended authenticated (redirect to /ui/).
 func totpLoginAttempt(t *testing.T, w *Web, code string) bool {
 	t.Helper()
+	rec := totpLoginResponse(t, w, "code", code)
+	return rec.Code == http.StatusSeeOther && rec.Header().Get("Location") == "/ui/"
+}
+
+func totpLoginResponse(t *testing.T, w *Web, field, value string) *httptest.ResponseRecorder {
+	t.Helper()
 	csrfToken, cookies := getCSRFTokenFromCookies(t, w, "/ui/login", nil)
 	form := url.Values{
 		"username": {testUsername},
@@ -56,7 +62,7 @@ func totpLoginAttempt(t *testing.T, w *Web, code string) bool {
 
 	csrfToken, cookies = getCSRFTokenFromCookies(t, w, "/ui/login/totp", cookies)
 	form = url.Values{
-		"code":  {code},
+		field:   {value},
 		"_csrf": {csrfToken},
 	}
 	req = httptest.NewRequest(http.MethodPost, "/ui/login/totp", strings.NewReader(form.Encode()))
@@ -66,7 +72,34 @@ func totpLoginAttempt(t *testing.T, w *Web, code string) bool {
 	}
 	rec = httptest.NewRecorder()
 	w.ServeHTTP(rec, req)
-	return rec.Code == http.StatusSeeOther && rec.Header().Get("Location") == "/ui/"
+	return rec
+}
+
+func TestTOTPLogin_SEC_PERSIST_001_SharesAttemptBudgetAcrossSessions(t *testing.T) {
+	w, s := newTestWeb(t)
+	_, code := enableTOTPForAdmin(t, w)
+	ctx := context.Background()
+	op, err := s.GetOperatorByUsername(ctx, testUsername)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for range secondFactorAttemptLimit - 1 {
+		allowed, err := s.ReserveOperatorSecondFactorAttempt(ctx, op.ID, now, secondFactorAttemptWindow, secondFactorAttemptLimit)
+		if err != nil || !allowed {
+			t.Fatalf("reserve initial slot: allowed=%v, err=%v", allowed, err)
+		}
+	}
+	if rec := totpLoginResponse(t, w, "recovery_code", "invalid"); rec.Code != http.StatusOK {
+		t.Fatalf("last available attempt: got HTTP %d", rec.Code)
+	}
+	if rec := totpLoginResponse(t, w, "code", code); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("new password session after budget exhausted: got HTTP %d, want 429", rec.Code)
+	}
+	allowed, err := s.ReserveOperatorSecondFactorAttempt(ctx, op.ID, now.Add(secondFactorAttemptWindow), secondFactorAttemptWindow, secondFactorAttemptLimit)
+	if err != nil || !allowed {
+		t.Fatalf("new window: allowed=%v, err=%v", allowed, err)
+	}
 }
 
 // TestLogin_TOTPCodeNotReplayable pins the one-time property (L5,

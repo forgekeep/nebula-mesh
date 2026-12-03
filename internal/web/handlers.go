@@ -119,6 +119,11 @@ func (w *Web) handleTOTPLoginPage(rw http.ResponseWriter, r *http.Request) {
 	w.renderForRequest(rw, r, "login_totp.html", map[string]any{"Error": ""})
 }
 
+const (
+	secondFactorAttemptLimit  = 10
+	secondFactorAttemptWindow = 15 * time.Minute
+)
+
 func (w *Web) handleTOTPLogin(rw http.ResponseWriter, r *http.Request) {
 	op := w.session.PendingOperator(r)
 	if op == nil {
@@ -127,6 +132,23 @@ func (w *Web) handleTOTPLogin(rw http.ResponseWriter, r *http.Request) {
 	}
 	code := strings.TrimSpace(r.FormValue("code"))
 	recovery := strings.TrimSpace(r.FormValue("recovery_code"))
+	if code != "" && recovery != "" {
+		http.Error(rw, "Enter either an authenticator code or a recovery code.", http.StatusBadRequest)
+		return
+	}
+
+	allowed, err := w.store.ReserveOperatorSecondFactorAttempt(
+		r.Context(), op.ID, time.Now(), secondFactorAttemptWindow, secondFactorAttemptLimit,
+	)
+	if err != nil {
+		w.logger.Error("reserve second-factor attempt", "error", err)
+		http.Error(rw, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if !allowed {
+		http.Error(rw, "Too many second-factor attempts. Try again later.", http.StatusTooManyRequests)
+		return
+	}
 
 	ok := false
 	usedRecovery := false

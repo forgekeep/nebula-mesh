@@ -554,6 +554,9 @@ leave a weaker or partially applied security state.
 - Certificate issuance and credential minting must re-read durable revocation
   and owner status at the point of authorization. Cached or caller-supplied
   state cannot override it.
+- TOTP and recovery code checks reserve a slot from the same atomic,
+  per-operator budget before verification. A fresh password login or a change
+  of client IP does not reset that budget.
 - A failed transition must preserve the last valid state. Partial data must not
   become externally visible or usable for authorization.
 - A retired CA cannot issue host certificates. Issuance checks the issuer at

@@ -318,6 +318,27 @@ func (s *SQLiteStore) ResetFailedLoginAttempts(ctx context.Context, id string) e
 	return nil
 }
 
+// ReserveOperatorSecondFactorAttempt consumes one account-wide slot before
+// verifying a second factor, so concurrent requests also share the limit.
+func (s *SQLiteStore) ReserveOperatorSecondFactorAttempt(ctx context.Context, id string, now time.Time, window time.Duration, limit int) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `
+		INSERT INTO operator_second_factor_attempts (operator_id, attempts, expires_at)
+		VALUES (?, 1, ?)
+		ON CONFLICT (operator_id) DO UPDATE SET
+			attempts = CASE WHEN expires_at <= ? THEN 1 ELSE attempts + 1 END,
+			expires_at = CASE WHEN expires_at <= ? THEN excluded.expires_at ELSE expires_at END
+		WHERE expires_at <= ? OR attempts < ?`,
+		id, now.Add(window).Unix(), now.Unix(), now.Unix(), now.Unix(), limit)
+	if err != nil {
+		return false, fmt.Errorf("reserve second-factor attempt: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("read second-factor reservation result: %w", err)
+	}
+	return rows == 1, nil
+}
+
 // DisableOperator marks operator as disabled and atomically deletes their
 // sessions and revokes all of their non-revoked API keys.
 func (s *SQLiteStore) DisableOperator(ctx context.Context, id string) error {

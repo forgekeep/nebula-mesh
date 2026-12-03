@@ -246,6 +246,7 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 		"030_host_nebula_runtime.up.sql",
 		"031_host_nebula_restart_pending.up.sql",
 		"033_oidc_login_states.up.sql",
+		"034_operator_second_factor_attempts.up.sql",
 	}
 
 	conn, err := s.db.Conn(ctx)

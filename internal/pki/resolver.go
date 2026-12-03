@@ -28,8 +28,8 @@ type CAResolver struct {
 
 // NewCAResolver builds a resolver. The master keystore must be the same
 // one used when CAs were created/imported.
-func NewCAResolver(store CAStore, master *keystore.Master) *CAResolver {
-	return &CAResolver{store: store, master: master}
+func NewCAResolver(caStore CAStore, master *keystore.Master) *CAResolver {
+	return &CAResolver{store: caStore, master: master}
 }
 
 // SignHost signs a host certificate and returns it with the public issuer PEM

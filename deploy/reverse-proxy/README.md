@@ -73,3 +73,17 @@ expands the operational surface — keeping `crypto/tls.ClientAuth` in
 the reverse proxy is the cleaner lever. To enable on your setup,
 uncomment the marked block in the file for your proxy and supply the
 operator-CA bundle (the CA that signs operator client certs).
+
+## Nginx request limits
+
+The Nginx example allows 64 concurrent requests per client IP across all
+workers. It counts HTTP/2 streams separately and includes open SSE streams.
+Tune the limit for browsers and agents sharing one NAT address. If another
+proxy sits in front of Nginx, configure the Nginx real-IP module to trust
+only that proxy before using the per-client limit; otherwise all its
+clients share one quota.
+
+The 15-second body timeout bounds inactivity between reads. The concurrent
+request limit also applies while Nginx reads a body. It does not cover
+connections whose headers are still incomplete or replace connection
+limits at the ingress for distributed traffic.

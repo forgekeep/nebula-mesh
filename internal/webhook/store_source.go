@@ -17,6 +17,7 @@ var errMasterRequired = errors.New("webhook secret is encrypted but master key i
 // SubStore is the store surface a StoreSource needs.
 type SubStore interface {
 	ListActiveWebhookSubscriptionsForCA(ctx context.Context, caID string) ([]*models.WebhookSubscription, error)
+	GetOperator(ctx context.Context, id string) (*models.Operator, error)
 	RecordWebhookDelivery(ctx context.Context, id string, ok bool, errMsg string, at time.Time) error
 }
 
@@ -59,7 +60,14 @@ func (s *StoreSource) TargetsFor(ctx context.Context, scope Scope, eventType str
 			s.logger.Error("decrypt webhook secret", "subscription", sub.ID, "error", err)
 			continue
 		}
-		out = append(out, Target{ID: sub.ID, URL: sub.URL, Secret: secret, AllowPrivate: sub.AllowPrivate})
+		allowPrivate := false
+		if sub.AllowPrivate {
+			owner, err := s.store.GetOperator(ctx, sub.OwnerOperatorID)
+			if err == nil {
+				allowPrivate = owner.Role == models.OperatorRoleAdmin && owner.Status == models.OperatorStatusActive
+			}
+		}
+		out = append(out, Target{ID: sub.ID, URL: sub.URL, Secret: secret, AllowPrivate: allowPrivate})
 	}
 	return out, nil
 }

@@ -155,6 +155,15 @@ func TestDispatcher_ManagedTargetsAreCAOwnerScopedAndStaticTargetIsGlobal(t *tes
 			t.Errorf("static target received CA %q, want %q", got, want)
 		}
 	}
+
+	if err := s.DisableOperator(ctx, "op-a"); err != nil {
+		t.Fatal(err)
+	}
+	// SEC-TENANT-001: persisted opt-in cannot stand in for active admin authority.
+	targets, err := NewStoreSource(s, nil, testLogger()).TargetsFor(ctx, Scope{CAID: "ca-a"}, "host.enrolled")
+	if err != nil || len(targets) != 1 || targets[0].AllowPrivate {
+		t.Fatalf("disabled owner's targets: %#v, err=%v; want one guarded target", targets, err)
+	}
 }
 
 func receivedCAID(t *testing.T, delivery received) string {

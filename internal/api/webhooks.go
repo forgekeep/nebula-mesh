@@ -127,6 +127,17 @@ func (s *Server) handleUpdateWebhookSubscription(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusForbidden, "allow_private requires the admin role")
 		return
 	}
+	if req.AllowPrivate && sub.OwnerOperatorID != ActorOf(r.Context()).ID {
+		owner, err := s.store.GetOperator(r.Context(), sub.OwnerOperatorID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load subscription owner")
+			return
+		}
+		if owner.Role != models.OperatorRoleAdmin || owner.Status != models.OperatorStatusActive {
+			writeError(w, http.StatusForbidden, "allow_private requires an active admin owner")
+			return
+		}
+	}
 	if err := config.ValidateWebhookURL("url", req.URL, req.AllowPrivate); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

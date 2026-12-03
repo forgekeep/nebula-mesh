@@ -53,6 +53,9 @@ broaden it.
   non-disclosure, and check that the host and config version are unchanged.
 - Managed webhook subscriptions are selected by CA owner; the deployer-owned
   static webhook is intentionally global.
+- Managed target resolution requires an active administrator owner before
+  granting private delivery. Upgrades clear legacy private allowances on
+  subscriptions owned by non-admins.
 - Mobile profile and host DNS settings are read and replaced only after
   authorization through the owning Network and CA.
 

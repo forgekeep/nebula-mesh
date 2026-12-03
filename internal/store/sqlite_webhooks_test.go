@@ -157,6 +157,41 @@ func TestWebhookSubscription_CRUD(t *testing.T) {
 	}
 }
 
+func TestMigration035_SEC_TENANT_001_ClearsOnlyNonAdminPrivateFlags(t *testing.T) {
+	ctx := context.Background()
+	s, err := NewSQLiteStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	applyMigrationsBefore(t, s, "035_restrict_legacy_private_webhooks.up.sql")
+	seedWebhookOwner(t, s, "admin-owner")
+	seedWebhookOwner(t, s, "legacy-owner")
+	mustExecStore(t, s, `UPDATE operators SET role = 'user' WHERE id = 'legacy-owner'`)
+	for _, owner := range []string{"admin-owner", "legacy-owner"} {
+		err := s.CreateWebhookSubscription(ctx, &models.WebhookSubscription{
+			ID: owner, OwnerOperatorID: owner, URL: "http://localhost", Active: true, AllowPrivate: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := s.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, owner := range []string{"admin-owner", "legacy-owner"} {
+		sub, err := s.GetWebhookSubscription(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sub.AllowPrivate != (owner == "admin-owner") || !sub.Active {
+			t.Errorf("%s: allow_private=%v, active=%v after migration", owner, sub.AllowPrivate, sub.Active)
+		}
+	}
+}
+
 func TestWebhookSubscription_RecordDelivery(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()

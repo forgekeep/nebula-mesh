@@ -2,8 +2,9 @@
 #
 # Copy this into /etc/caddy/Caddyfile and replace `mgmt.example.com`.
 # If adding this site to an existing Caddyfile, merge the admin setting
-# into its single global options block. See ../README.md for the required
-# systemd runtime directory and the one-time restart.
+# into its single global options block. See the reverse-proxy README
+# (/usr/share/doc/nebula-mgmt/reverse-proxy/README.md on packaged installs)
+# for the required systemd runtime directory and the one-time restart.
 #
 # Reload after editing:
 #   sudo systemctl reload caddy

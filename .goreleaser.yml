@@ -110,6 +110,8 @@ nfpms:
         dst: /usr/share/doc/nebula-mgmt/server.md
       - src: docs/upgrade-credential-hmac-cutover.md
         dst: /usr/share/doc/nebula-mgmt/upgrade-credential-hmac-cutover.md
+      - src: deploy/reverse-proxy/README.md
+        dst: /usr/share/doc/nebula-mgmt/reverse-proxy/README.md
       - src: deploy/reverse-proxy/nginx/nebula-mgmt.conf
         dst: /usr/share/doc/nebula-mgmt/reverse-proxy/nginx.conf
       - src: deploy/reverse-proxy/caddy/Caddyfile

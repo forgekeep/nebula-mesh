@@ -46,6 +46,8 @@ var (
 	ErrMeshImportExpectedHostsReached = errors.New("mesh import expected host count reached")
 	ErrMeshImportScopeInvalid         = errors.New("mesh import scope is invalid")
 	ErrMeshImportConflict             = errors.New("mesh import changed since preview")
+	ErrMeshImportBlocklistInvalid     = errors.New("trusted_blocklist must be a JSON array of certificate fingerprints; use [] only if no certificates are revoked")
+	ErrMeshImportBlocklistMismatch    = errors.New("the trusted CA blocklist does not match the host snapshots; reconcile revocations before finalizing")
 	ErrCredentialHasherUnavailable    = errors.New("credential hasher unavailable")
 	ErrCredentialCutoverBlocked       = errors.New("credential cutover blocked by a collecting mesh import")
 	ErrCredentialCutoverGuardMissing  = errors.New("credential cutover master-key guard unavailable")

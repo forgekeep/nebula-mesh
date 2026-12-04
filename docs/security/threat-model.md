@@ -112,6 +112,7 @@ Trust zones, from least to most trusted:
 - `/readyz` redacts DB error text (#187); `/debug/vars` and `/metrics` are bearer-gated / opt-in auth (#187).
 
 ### E8 — Existing mesh import
+- **Revocation integrity**: the operator supplies the current CA blocklist from a trusted record outside the import. Finalization refuses disagreement between that list and persisted snapshots; signed snapshots do not authorize revocation changes.
 - **Spoofing**: the reusable token alone is insufficient. Registration requires a short-lived server challenge and X25519/HMAC proof from the private key matching the submitted, CA-verified host certificate; the private key is never uploaded.
 - **Replay / token theft**: `nmi_` tokens are random, use purpose-separated HMAC verifiers at rest, are TTL- and session-bound, rotatable, and invalid after cancel/finalize. Challenges are single-use and bind the certificate fingerprint, Ed25519 signing key and sanitized payload hash. Expected host count limits fleet expansion.
 - **Ambiguous response recovery**: the agent retries one exact final payload and accepts a signed poll only after retry returns `409 import_challenge_used`. Explicit conflicts, including `422 import_payload_conflict`, cannot be confirmed through an old registration.

@@ -872,8 +872,16 @@ Warnings for certificate expiry or optional settings require a checkbox
 acknowledgement.
 
 Finalize after the displayed count matches `expected_hosts`, when set, and you
-have confirmed the inventory checkbox. The server rejects a stale revision or
-any Network, CA, Host-set or blocklist change since collection began. A
+have confirmed the inventory checkbox. Supply the complete current CA
+revocation list as a JSON array of certificate fingerprints in the **Trusted CA
+blocklist** field (REST: `trusted_blocklist`). Use the source CA’s trusted
+revocation record, such as the operator-controlled configuration that distributes
+`pki.blocklist`, not the imported snapshots or the preview. Enter `[]` only
+after verifying that no certificates are revoked. If the snapshots and the
+trusted list disagree, correct the source host configurations and recollect the
+snapshots before retrying. Do not finalize if you cannot establish that list.
+The server rejects a stale revision or any Network, CA, Host-set or blocklist
+change since collection began. A
 successful finalize commits roles, endpoints, advanced settings, firewall and
 blocklist in one transaction. Hosts whose certificate fingerprints appear in
 the imported blocklist remain `blocked`; other Hosts become `enrolled`. A

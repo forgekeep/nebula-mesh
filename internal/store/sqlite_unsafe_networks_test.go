@@ -179,7 +179,7 @@ func TestMeshImport_PersistsUnsafeNetworks(t *testing.T) {
 	imported.Host.UnsafeNetworks = []string{"192.168.1.0/24"}
 	if err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
 		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{imported},
-		FirewallJSON: `{"inbound":[],"outbound":[]}`, Now: now.Add(time.Minute),
+		FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
 	}); err != nil {
 		t.Fatalf("finalize mesh import: %v", err)
 	}

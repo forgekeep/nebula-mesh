@@ -22,6 +22,7 @@ import (
 
 	"github.com/slackhq/nebula/cert"
 	"golang.org/x/crypto/curve25519"
+	"gopkg.in/yaml.v3"
 
 	"github.com/forgekeep/nebula-mesh/internal/agent"
 	"github.com/forgekeep/nebula-mesh/internal/models"
@@ -88,8 +89,9 @@ func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	lighthouse := createExistingMeshHost(t, manager, caPEM, root, "lighthouse", "10.77.0.1/16", true)
-	peer := createExistingMeshHost(t, manager, caPEM, root, "peer", "10.77.0.2/16", false)
+	revokedFingerprint := strings.Repeat("a", 64)
+	lighthouse := createExistingMeshHost(t, manager, caPEM, root, "lighthouse", "10.77.0.1/16", true, revokedFingerprint)
+	peer := createExistingMeshHost(t, manager, caPEM, root, "peer", "10.77.0.2/16", false, revokedFingerprint)
 	for _, host := range []*existingMeshHost{lighthouse, peer} {
 		discovery, err := agent.DiscoverExisting(host.configPath)
 		if err != nil || discovery.State != agent.DiscoveryComplete {
@@ -145,7 +147,7 @@ func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 		t.Fatalf("mesh import preview = %#v", detail)
 	}
 	resp = apiCall(t, ts, http.MethodPost, "/api/v1/mesh-imports/"+session.MeshImport.ID+"/finalize", map[string]any{
-		"revision": detail.MeshImport.Revision, "inventory_complete": true, "acknowledged_warnings": []string{},
+		"revision": detail.MeshImport.Revision, "inventory_complete": true, "acknowledged_warnings": []string{}, "trusted_blocklist": []string{revokedFingerprint},
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("finalize mesh import: HTTP %d: %s", resp.StatusCode, readResponse(t, resp))
@@ -173,6 +175,17 @@ func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 		configBytes, err := os.ReadFile(host.configPath)
 		if err != nil {
 			t.Fatal(err)
+		}
+		var config struct {
+			PKI struct {
+				Blocklist []string `yaml:"blocklist"`
+			} `yaml:"pki"`
+		}
+		if err := yaml.Unmarshal(configBytes, &config); err != nil {
+			t.Fatal(err)
+		}
+		if list := config.PKI.Blocklist; len(list) != 1 || list[0] != revokedFingerprint {
+			t.Fatalf("managed CA blocklist for %s = %v, want [%s]", host.name, list, revokedFingerprint)
 		}
 		configText := string(configBytes)
 		expectedValues := []string{host.caPath, host.certPath, host.keyPath}
@@ -230,7 +243,7 @@ func caImportCall(t *testing.T, serverURL, name string, certificatePEM, privateK
 	return resp
 }
 
-func createExistingMeshHost(t *testing.T, manager *pki.CAManager, caPEM []byte, root, name, overlay string, lighthouse bool) *existingMeshHost {
+func createExistingMeshHost(t *testing.T, manager *pki.CAManager, caPEM []byte, root, name, overlay string, lighthouse bool, revokedFingerprint string) *existingMeshHost {
 	t.Helper()
 	directory := filepath.Join(root, name)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -280,6 +293,7 @@ func createExistingMeshHost(t *testing.T, manager *pki.CAManager, caPEM []byte, 
   ca: %q
   cert: %q
   key: %q
+  blocklist: [%q]
 static_host_map:
   "10.77.0.1": ["203.0.113.10:4242"]
 lighthouse:
@@ -293,7 +307,7 @@ firewall:
     - {port: "22", proto: tcp, group: prod}
   outbound:
     - {port: any, proto: any, group: any}
-`, host.caPath, host.certPath, host.keyPath, amLighthouse)
+`, host.caPath, host.certPath, host.keyPath, revokedFingerprint, amLighthouse)
 	if err := os.WriteFile(host.configPath, []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -71,7 +71,7 @@ func TestSim_MeshImportConvergesOnlyAfterFinalize(t *testing.T) {
 		t.Fatalf("unexpected preview issues: %#v", detail.Report)
 	}
 	if code := h.API(http.MethodPost, "/api/v1/mesh-imports/"+created.MeshImport.ID+"/finalize", map[string]any{
-		"revision": detail.MeshImport.Revision, "inventory_complete": true, "acknowledged_warnings": []string{},
+		"revision": detail.MeshImport.Revision, "inventory_complete": true, "acknowledged_warnings": []string{}, "trusted_blocklist": []string{},
 	}, nil); code != http.StatusOK {
 		t.Fatalf("finalize import: HTTP %d", code)
 	}

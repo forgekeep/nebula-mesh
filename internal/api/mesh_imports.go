@@ -46,6 +46,7 @@ type meshImportDetailResponse struct {
 type meshImportFinalizeRequest struct {
 	Revision             int64    `json:"revision"`
 	InventoryComplete    bool     `json:"inventory_complete"`
+	TrustedBlocklist     []string `json:"trusted_blocklist"`
 	AcknowledgedWarnings []string `json:"acknowledged_warnings"`
 }
 
@@ -171,6 +172,10 @@ func (s *Server) handleFinalizeMeshImport(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "inventory_complete must be true")
 		return
 	}
+	if request.TrustedBlocklist == nil {
+		writeError(w, http.StatusBadRequest, store.ErrMeshImportBlocklistInvalid.Error())
+		return
+	}
 	if item.Status != models.MeshImportStatusCollecting || request.Revision != item.Revision {
 		writeError(w, http.StatusConflict, "mesh import changed since preview")
 		return
@@ -216,8 +221,16 @@ func (s *Server) handleFinalizeMeshImport(w http.ResponseWriter, r *http.Request
 	}
 	if err := s.store.FinalizeMeshImport(r.Context(), store.MeshImportFinalizeInput{
 		ID: item.ID, Revision: item.Revision, Hosts: hosts, FirewallJSON: string(firewallJSON),
-		Blocklist: detail.Report.Proposal.Blocklist, Now: s.now(),
+		Blocklist: request.TrustedBlocklist, Now: s.now(),
 	}); err != nil {
+		if errors.Is(err, store.ErrMeshImportBlocklistInvalid) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if errors.Is(err, store.ErrMeshImportBlocklistMismatch) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if errors.Is(err, store.ErrMeshImportConflict) || errors.Is(err, store.ErrMeshImportNotCollecting) {
 			writeError(w, http.StatusConflict, "mesh import changed since preview")
 			return

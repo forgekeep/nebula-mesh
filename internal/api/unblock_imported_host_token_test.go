@@ -37,7 +37,7 @@ func finalizeImportedHost(t *testing.T, fixture agentImportFixture) agentImportR
 		acks = append(acks, warning.Key)
 	}
 	body, err := json.Marshal(meshImportFinalizeRequest{
-		Revision: detail.MeshImport.Revision, InventoryComplete: true, AcknowledgedWarnings: acks,
+		Revision: detail.MeshImport.Revision, InventoryComplete: true, AcknowledgedWarnings: acks, TrustedBlocklist: []string{},
 	})
 	if err != nil {
 		t.Fatal(err)

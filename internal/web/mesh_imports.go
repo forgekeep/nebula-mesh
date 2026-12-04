@@ -199,6 +199,12 @@ func (w *Web) handleMeshImportFinalize(rw http.ResponseWriter, r *http.Request) 
 		w.renderMeshImportDetail(rw, r, http.StatusBadRequest, item, "", "Confirm that the inventory is complete")
 		return
 	}
+	var trustedBlocklist []string
+	values := r.PostForm["trusted_blocklist"]
+	if len(values) != 1 || json.Unmarshal([]byte(values[0]), &trustedBlocklist) != nil || trustedBlocklist == nil {
+		w.renderMeshImportDetail(rw, r, http.StatusBadRequest, item, "", store.ErrMeshImportBlocklistInvalid.Error())
+		return
+	}
 	report, snapshots, warningKeys, err := w.buildMeshImportPreview(r, item)
 	if err != nil {
 		http.Error(rw, "Failed to build mesh import preview", http.StatusInternalServerError)
@@ -235,8 +241,16 @@ func (w *Web) handleMeshImportFinalize(rw http.ResponseWriter, r *http.Request) 
 	}
 	if err := w.store.FinalizeMeshImport(r.Context(), store.MeshImportFinalizeInput{
 		ID: item.ID, Revision: item.Revision, Hosts: hosts, FirewallJSON: string(firewallJSON),
-		Blocklist: report.Proposal.Blocklist, Now: time.Now(),
+		Blocklist: trustedBlocklist, Now: time.Now(),
 	}); err != nil {
+		if errors.Is(err, store.ErrMeshImportBlocklistInvalid) {
+			w.renderMeshImportDetail(rw, r, http.StatusBadRequest, item, "", err.Error())
+			return
+		}
+		if errors.Is(err, store.ErrMeshImportBlocklistMismatch) {
+			w.renderMeshImportDetail(rw, r, http.StatusConflict, item, "", err.Error())
+			return
+		}
 		if errors.Is(err, store.ErrMeshImportConflict) || errors.Is(err, store.ErrMeshImportNotCollecting) {
 			w.renderMeshImportDetail(rw, r, http.StatusConflict, item, "", "Mesh import changed since preview")
 			return

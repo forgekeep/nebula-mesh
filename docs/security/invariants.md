@@ -586,7 +586,10 @@ leave a weaker or partially applied security state.
 - Mesh import finalize applies Host state, firewall, blocklist, version, and
   challenge cleanup in one transaction with revision and scope checks. The API
   and Web refuse to finalize without structural agreement on normalized inbound
-  and outbound firewall rules across the imported hosts.
+  and outbound firewall rules across the imported hosts. Finalize requires the
+  operator to supply the current CA blocklist from a trusted source outside the
+  import, even when empty. The transaction requires exact set agreement with
+  the persisted host snapshots; agreement among snapshots is not authority.
 - Host updates persist Host fields and reset `config_version` in the same
   transaction, so a failed update preserves both the previous firewall state
   and its published version.
@@ -666,7 +669,9 @@ leave a weaker or partially applied security state.
 
 - `internal/store/sqlite_mesh_import_test.go`:
   `TestFinalizeMeshImportRollsBackAllWrites` and
-  `TestFinalizeMeshImportRollsBackChallengeCleanup`.
+  `TestFinalizeMeshImportRollsBackChallengeCleanup`. The operator blocklist
+  requirement is exercised by `TestFinalizeMeshImport_SEC_PERSIST_001_RequiresOperatorBlocklist`
+  and the API and Web finalize tests.
 - `internal/meshimport/reconcile_test.go`:
   `TestReconcileFirewall_SEC_PERSIST_001_RequiresAgreement` ensures divergent
   rules block finalization without selecting any host's policy.

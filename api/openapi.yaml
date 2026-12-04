@@ -1432,10 +1432,16 @@ components:
     MeshImportFinalizeRequest:
       type: object
       additionalProperties: false
-      required: [revision, inventory_complete]
+      required: [revision, inventory_complete, trusted_blocklist]
       properties:
         revision: { type: integer, format: int64, minimum: 0 }
         inventory_complete: { type: boolean }
+        trusted_blocklist:
+          type: array
+          description: Current certificate revocations from the source CA’s trusted record, independent of host snapshots. Send an explicit empty array only if no certificates are revoked. Finalization requires the snapshots to match this set.
+          items:
+            type: string
+            pattern: '^\s*[a-fA-F0-9]{64}\s*$'
         acknowledged_warnings:
           type: [array, "null"]
           items:

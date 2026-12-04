@@ -582,8 +582,8 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 		input.Now = time.Now()
 	}
 	inputBlocklist, err := normalizeImportedBlocklist(input.Blocklist)
-	if err != nil {
-		return ErrMeshImportConflict
+	if input.Blocklist == nil || err != nil {
+		return ErrMeshImportBlocklistInvalid
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -712,8 +712,9 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 		}
 		finalStatuses[host.ID] = finalStatus
 	}
+	// Agreement among hosts cannot authorize CA-wide revocations.
 	if !equalStrings(inputBlocklist, persistedBlocklist) {
-		return ErrMeshImportConflict
+		return ErrMeshImportBlocklistMismatch
 	}
 
 	for _, fingerprint := range inputBlocklist {

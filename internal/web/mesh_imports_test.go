@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -250,20 +251,27 @@ func TestMeshImportWebPreviewAndFinalize(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Normalized proposal") || !strings.Contains(page.Body.String(), "adopted-host") {
 		t.Fatalf("preview page = %d / %s", page.Code, page.Body.String())
 	}
-	for _, want := range []string{"Proposed network firewall", "Inbound", "8443", "import-clients", "Outbound", "192.0.2.53/32"} {
+	for _, want := range []string{"Proposed network firewall", "Inbound", "8443", "import-clients", "Outbound", "192.0.2.53/32", "Trusted CA blocklist"} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("preview is missing %q", want)
 		}
 	}
 	form := url.Values{"revision": {"1"}, "inventory_complete": {"true"}, "_csrf": {csrfToken}}
-	request := httptest.NewRequest(http.MethodPost, "/ui/mesh-imports/"+session.ID+"/finalize", strings.NewReader(form.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	for _, current := range cookies {
-		request.AddCookie(current)
+	postFinalize := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/ui/mesh-imports/"+session.ID+"/finalize", strings.NewReader(form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for _, current := range cookies {
+			request.AddCookie(current)
+		}
+		response := httptest.NewRecorder()
+		w.ServeHTTP(response, request)
+		return response
 	}
-	response := httptest.NewRecorder()
-	w.ServeHTTP(response, request)
-	if response.Code != http.StatusSeeOther {
+	if response := postFinalize(); response.Code != http.StatusBadRequest {
+		t.Fatalf("missing trusted blocklist status = %d, body = %s", response.Code, response.Body.String())
+	}
+	form.Set("trusted_blocklist", "[]")
+	if response := postFinalize(); response.Code != http.StatusSeeOther {
 		t.Fatalf("finalize status = %d, body = %s", response.Code, response.Body.String())
 	}
 	finalHost, err := st.GetHost(context.Background(), host.ID)
@@ -390,6 +398,7 @@ func TestMeshImportWebFinalizePreservesRevokedHostAndEmitsBlocked(t *testing.T) 
 		t.Fatalf("blocked preview page = %d / %s", page.Code, page.Body.String())
 	}
 	form := url.Values{"revision": {"1"}, "inventory_complete": {"true"}, "_csrf": {csrfToken}}
+	form.Set("trusted_blocklist", fmt.Sprintf(`[%q]`, fingerprint))
 	request := httptest.NewRequest(http.MethodPost, "/ui/mesh-imports/"+session.ID+"/finalize", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for _, current := range cookies {

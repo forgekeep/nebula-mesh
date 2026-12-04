@@ -77,6 +77,9 @@
     {{range .Warnings}}
     <label><input type="checkbox" name="acknowledged_warnings" value="{{.Key}}"> Acknowledge <code>{{.Issue.Code}}</code>: {{.Issue.Message}}</label><br>
     {{end}}
+    <p id="trusted-blocklist-help">Use the source CA’s current revocation record, not the host snapshots or this preview. Enter a JSON array of certificate fingerprints. Enter <code>[]</code> only after verifying there are no revocations.</p>
+    <label for="trusted-blocklist">Trusted CA blocklist</label><br>
+    <textarea id="trusted-blocklist" name="trusted_blocklist" rows="4" required spellcheck="false" aria-describedby="trusted-blocklist-help"></textarea><br>
     <label><input type="checkbox" name="inventory_complete" value="true"> I confirm that all existing mesh hosts have reported.</label>
     <div style="margin-top:1em"><button type="submit" class="btn btn-danger" {{if or .Report.Blockers (not .ExpectedSatisfied)}}disabled{{end}}>Finalize and enable management</button></div>
 </form>

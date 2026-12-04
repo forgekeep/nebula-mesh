@@ -35,7 +35,7 @@ type MeshImportFinalizeInput struct {
 	Revision     int64
 	Hosts        []MeshImportFinalizeHost
 	FirewallJSON string
-	Blocklist    []string
+	Blocklist    []string // Operator-supplied CA blocklist; nil is not an explicit empty list.
 	Now          time.Time
 }
 

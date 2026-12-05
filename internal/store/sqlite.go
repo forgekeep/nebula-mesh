@@ -250,6 +250,7 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 		"033_oidc_login_states.up.sql",
 		"034_operator_second_factor_attempts.up.sql",
 		"035_restrict_legacy_private_webhooks.up.sql",
+		"036_redeliver_rotation_config.up.sql",
 	}
 
 	conn, err := s.db.Conn(ctx)
@@ -291,8 +292,8 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 		if applied {
 			continue
 		}
-		if f == "026_redeliver_wdf_config.up.sql" {
-			if err := applyMigration026(ctx, conn, f); err != nil {
+		if f == "026_redeliver_wdf_config.up.sql" || f == "036_redeliver_rotation_config.up.sql" {
+			if err := applyConfigRedeliveryMigration(ctx, conn, f); err != nil {
 				return err
 			}
 			continue
@@ -364,11 +365,11 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 	return nil
 }
 
-// applyMigration026 records the migration and bumps config versions under one
+// applyConfigRedeliveryMigration records the migration and bumps config versions under one
 // SQLite write transaction. Migrate may be called by more than one process
 // during an upgrade; the initial marker check in Migrate is therefore not
 // enough to make this data migration exactly-once.
-func applyMigration026(ctx context.Context, conn *sql.Conn, migration string) (err error) {
+func applyConfigRedeliveryMigration(ctx context.Context, conn *sql.Conn, migration string) (err error) {
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		return fmt.Errorf("begin migration %s transaction: %w", migration, err)
 	}
@@ -1969,12 +1970,18 @@ func (s *SQLiteStore) deleteHostWithLoader(ctx context.Context, reason string, l
 }
 
 func bumpNetworkConfigVersionsForCA(ctx context.Context, tx *sql.Tx, caID, hostNetworkID string) error {
-	// CAID-less Networks are retained for the legacy API path. Their Hosts
-	// inherit defaultCAID, so include only the Host's own unbound Network as a
-	// compatibility fallback while keeping every other CA isolated.
-	_, err := tx.ExecContext(ctx,
-		`UPDATE networks SET config_version = config_version + 1
-		 WHERE ca_id = ? OR (id = ? AND (ca_id IS NULL OR ca_id = ''))`, caID, hostNetworkID)
+	// Peers under the predecessor trust this active successor too. Include
+	// legacy CA-less networks by their hosts, retaining the original fallback.
+	_, err := tx.ExecContext(ctx, `
+		WITH predecessor(id) AS (
+			SELECT parent.id FROM cas child JOIN cas parent ON child.predecessor_id = parent.id
+			WHERE child.id = ? AND child.status = ? AND child.owner_operator_id = parent.owner_operator_id
+		)
+		UPDATE networks SET config_version = config_version + 1
+		WHERE ca_id = ? OR ca_id IN (SELECT id FROM predecessor)
+		   OR ((ca_id IS NULL OR ca_id = '') AND (id = ? OR EXISTS (
+			SELECT 1 FROM hosts WHERE network_id = networks.id AND ca_id IN (SELECT id FROM predecessor)
+		   )))`, caID, models.CAStatusActive, caID, hostNetworkID)
 	return err
 }
 

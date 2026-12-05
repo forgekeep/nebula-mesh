@@ -610,6 +610,11 @@ leave a weaker or partially applied security state.
   the returned host certificate, CA file, or configuration. Valid two-root
   bundles allow the `pki.blocklist` update to reach disk; malformed bundles
   leave the prior files untouched.
+- During agent CA overlap, the poll response and rendered configuration use
+  revocations from the host's CA and the active same-owner successor in its
+  trust bundle, plus the existing legacy unscoped entries. A successor
+  revocation invalidates predecessor peer configs in the same transaction.
+  Migration `036_redeliver_rotation_config.up.sql` refreshes existing overlaps.
 - Block and delete add every unexpired host certificate fingerprint to its
   issuer CA's blocklist before changing or deleting the host. Certificate
   history, blocklist rows, and config-version bumps commit in one transaction.
@@ -721,6 +726,10 @@ leave a weaker or partially applied security state.
   `TestPollerRejectsInvalidRotationCABundleBeforeWriting` preserves all update
   files on malformed bundles; `TestPollerAppliesRotationCABundleAndBlocklistConfig`
   covers delivery of the blocklist with a valid bundle.
+- `internal/api/updates_test.go` checks both revocation scopes in the poll and
+  rendered config, with foreign CA entries excluded.
+  `internal/store/sqlite_blocklist_version_test.go` verifies one-time
+  configuration redelivery on upgrade.
 - `internal/store/sqlite_host_revocation_test.go` covers historical
   certificates on block, delete, and re-enrollment, CA-scoped delivery, version
   bumps, rollback of a failed replacement, migration backfill, and rejection of

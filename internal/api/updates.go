@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/slackhq/nebula/cert"
@@ -155,10 +156,17 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 		s.hostSeen(host.ID, now, host.NetworkID)
 	}
 
-	// Get the blocklist scoped to this host's CA — an agent only needs to reject
-	// peers under its own CA, and shipping the global list leaks other tenants'
-	// revoked fingerprints across the boundary (#203).
-	blocklist, err := s.store.GetBlocklistForCA(r.Context(), host.CAID)
+	// Read the version before the revocations so a concurrent change cannot be
+	// acknowledged with an older blocklist.
+	ctx := r.Context()
+	netVersion, verErr := s.store.GetNetworkConfigVersion(ctx, host.NetworkID)
+	successor, err := s.agentCASuccessor(ctx, host.CAID)
+	if err != nil {
+		s.logger.Error("find CA successor", "host", host.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to resolve CA rotation")
+		return
+	}
+	blocklist, err := s.agentBlocklist(ctx, host.CAID, successor)
 	if err != nil {
 		s.logger.Error("get blocklist", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to get blocklist")
@@ -168,7 +176,7 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 	resp := agentUpdatesResponse{
 		Blocklist: blocklist,
 	}
-	needsCABundle := false
+	needsCABundle := successor != nil
 	if pollingPrevious && configAckV1 {
 		currentCertificate, currentErr := s.store.GetCurrentCertificate(r.Context(), host.ID)
 		if currentErr != nil {
@@ -211,17 +219,8 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// A successor-only rotation is itself an update. Renewal and reliable
-	// old-fingerprint redelivery use the same lossless current+successor bundle.
-	if host.CAID != "" {
-		if successor, successorErr := s.store.FindCAByPredecessor(r.Context(), host.CAID); successorErr == nil && successor != nil {
-			needsCABundle = true
-		} else if successorErr != nil && !errors.Is(successorErr, store.ErrNotFound) {
-			s.logger.Error("find CA successor", "host", host.ID, "error", successorErr)
-		}
-	}
 	if needsCABundle {
-		bundle, bundleErr := s.renderAgentCABundle(r.Context(), host.CAID)
+		bundle, bundleErr := s.renderAgentCABundle(ctx, host.CAID, successor)
 		if bundleErr != nil {
 			s.logger.Error("render agent CA bundle", "host", host.ID, "error", bundleErr)
 			writeError(w, http.StatusInternalServerError, "failed to render CA bundle")
@@ -233,15 +232,18 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 	// Check if the network config version moved since this host's last poll.
 	// If it did, re-render the Nebula config with the current lighthouse list
 	// (and any other network-level config) and ship it to the agent.
-	netVersion, verErr := s.store.GetNetworkConfigVersion(r.Context(), host.NetworkID)
+	configCurrent := false
 	if verErr != nil {
 		s.logger.Error("get network config version", "error", verErr)
 	} else {
 		hostVersion, hvErr := s.store.GetHostConfigVersion(r.Context(), host.ID)
-		if hvErr != nil {
+		switch {
+		case hvErr != nil:
 			s.logger.Error("get host config version", "error", hvErr)
-		} else if hostVersion != netVersion || (configAckV1 && profile.PendingConfigVersion != 0) {
-			configYAML, cfgErr := s.renderHostConfig(r.Context(), host)
+		case hostVersion == netVersion && (!configAckV1 || profile.PendingConfigVersion == 0):
+			configCurrent = true
+		default:
+			configYAML, cfgErr := s.renderHostConfigWithBlocklist(ctx, host, blocklist)
 			if cfgErr != nil {
 				s.logger.Error("render host config", "host", host.Name, "error", cfgErr)
 			} else {
@@ -263,6 +265,11 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	}
+
+	// Do not distribute successor trust when the matching config could not be delivered.
+	if successor != nil && !configCurrent && resp.ConfigYAML == nil {
+		resp.CACertPEM = nil
 	}
 
 	// Rekey signal: pending_rekey on the host row (force-rotate?new_key=true,
@@ -318,17 +325,39 @@ func (s *Server) sealRekeyToken(ctx context.Context, hostID, token string) (stri
 	return rekeytoken.Seal(currentCert.PublicKey(), token)
 }
 
-func (s *Server) renderAgentCABundle(ctx context.Context, caID string) (string, error) {
+func (s *Server) agentCASuccessor(ctx context.Context, caID string) (*models.CA, error) {
+	if caID == "" {
+		return nil, nil
+	}
+	successor, err := s.store.FindCAByPredecessor(ctx, caID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	return successor, err
+}
+
+func (s *Server) agentBlocklist(ctx context.Context, caID string, successor *models.CA) ([]string, error) {
+	blocklist, err := s.store.GetBlocklistForCA(ctx, caID)
+	if err != nil || successor == nil {
+		return blocklist, err
+	}
+	successorBlocklist, err := s.store.GetBlocklistForCA(ctx, successor.ID)
+	if err != nil {
+		return nil, err
+	}
+	blocklist = append(blocklist, successorBlocklist...)
+	slices.Sort(blocklist)
+	return slices.Compact(blocklist), nil
+}
+
+func (s *Server) renderAgentCABundle(ctx context.Context, caID string, successor *models.CA) (string, error) {
 	current, err := s.store.GetCA(ctx, caID)
 	if err != nil {
 		return "", err
 	}
 	bundle := current.CertPEM
-	successor, err := s.store.FindCAByPredecessor(ctx, caID)
-	if err == nil && successor != nil {
+	if successor != nil {
 		bundle += "\n" + successor.CertPEM
-	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return "", err
 	}
 	return bundle, nil
 }

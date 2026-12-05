@@ -522,7 +522,13 @@ func (s *Server) handleRotateCert(w http.ResponseWriter, r *http.Request) {
 	rotated := hostEventData(host)
 	rotated["fingerprint"] = signed.fp
 	s.emit(webhook.Scope{CAID: host.CAID}, "cert.rotated", rotated)
-	caBundle, err := s.renderAgentCABundle(r.Context(), host.CAID)
+	successor, err := s.agentCASuccessor(r.Context(), host.CAID)
+	if err != nil {
+		s.logger.Error("find CA successor for rotated cert", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to render CA bundle")
+		return
+	}
+	caBundle, err := s.renderAgentCABundle(r.Context(), host.CAID, successor)
 	if err != nil {
 		s.logger.Error("render CA bundle for rotated cert", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to render CA bundle")

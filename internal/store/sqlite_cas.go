@@ -181,7 +181,8 @@ func (s *SQLiteStore) ListCAsApproachingExpiry(ctx context.Context, thresholdRat
 }
 
 func (s *SQLiteStore) FindCAByPredecessor(ctx context.Context, predecessorID string) (*models.CA, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+caColumns+` FROM cas WHERE predecessor_id = ? AND status = ? LIMIT 1`, predecessorID, models.CAStatusActive)
+	row := s.db.QueryRowContext(ctx, `SELECT `+caColumns+` FROM cas WHERE predecessor_id = ? AND status = ?
+		AND owner_operator_id = (SELECT owner_operator_id FROM cas WHERE id = ?) LIMIT 1`, predecessorID, models.CAStatusActive, predecessorID)
 	c, err := scanCA(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound

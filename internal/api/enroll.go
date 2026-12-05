@@ -277,6 +277,21 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 // renderHostConfig produces the Nebula config.yml for the given host, resolving
 // the network's enrolled lighthouses and applying per-host advanced overrides.
 func (s *Server) renderHostConfig(ctx context.Context, host *models.Host) ([]byte, error) {
+	var blocklist []string
+	if host.CAID != "" {
+		successor, err := s.agentCASuccessor(ctx, host.CAID)
+		if err != nil {
+			return nil, fmt.Errorf("get successor for config: %w", err)
+		}
+		blocklist, err = s.agentBlocklist(ctx, host.CAID, successor)
+		if err != nil {
+			return nil, fmt.Errorf("get blocklist for config: %w", err)
+		}
+	}
+	return s.renderHostConfigWithBlocklist(ctx, host, blocklist)
+}
+
+func (s *Server) renderHostConfigWithBlocklist(ctx context.Context, host *models.Host, blocklist []string) ([]byte, error) {
 	profile := models.DefaultAgentProfile()
 	storedProfile, profileErr := s.store.GetHostAgentProfile(ctx, host.ID)
 	if profileErr == nil {
@@ -348,6 +363,7 @@ func (s *Server) renderHostConfig(ctx context.Context, host *models.Host) ([]byt
 		Relays:           relays,
 		FirewallInbound:  fwInbound,
 		FirewallOutbound: fwOutbound,
+		Blocklist:        blocklist,
 	}
 	configinput.ApplyHostAdvanced(&input, host.Advanced)
 	input.Runtime = configinput.HostRuntime(host)
@@ -356,16 +372,6 @@ func (s *Server) renderHostConfig(ctx context.Context, host *models.Host) ([]byt
 		return nil, fmt.Errorf("get host dns: %w", err)
 	}
 	input.HostDNS = generatorHostDNS(hostDNS)
-
-	// Emit the per-CA blocklist into pki.blocklist so the Nebula daemon
-	// rejects handshakes from revoked peers (GHSA-cm26-5974-52h8).
-	if host.CAID != "" {
-		bl, err := s.store.GetBlocklistForCA(ctx, host.CAID)
-		if err != nil {
-			return nil, fmt.Errorf("get blocklist for config: %w", err)
-		}
-		input.Blocklist = bl
-	}
 
 	return configgen.Generate(input)
 }

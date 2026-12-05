@@ -77,9 +77,14 @@ When an agent polls `/api/v1/agent/updates`, it receives:
 The `ca_certificate_pem` field contains both CA certificates concatenated with newlines. This **trust bundle** is returned when:
 
 - The host's CA (`host.ca_id`) exists in the database.
-- That CA has a successor (i.e., another CA with `predecessor_id = host.ca_id`).
+- That CA has an active successor with the same owner and `predecessor_id = host.ca_id`.
 
 The agent validates each certificate in the bundle before writing any update files. It then atomically replaces the CA file with the full bundle and applies the configuration from the same poll. Nebula reads both roots from the CA file.
+
+During overlap, the rendered `pki.blocklist` covers both roots. Blocking a
+successor certificate refreshes the predecessor's managed peer configurations.
+For static peers or peers that no longer receive a managed bundle, keep the
+blocklist in sync with every locally trusted root, or remove the unused root.
 
 **Depth limit**: The trust bundle contains at most two CA certificates (old + new). Deeper chains (old → new → newer) are not supported; they become a follow-up task if needed.
 

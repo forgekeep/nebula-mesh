@@ -16,10 +16,90 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
 	"github.com/forgekeep/nebula-mesh/internal/keystore"
+	"github.com/forgekeep/nebula-mesh/internal/models"
 	"github.com/forgekeep/nebula-mesh/internal/pki"
 	"github.com/forgekeep/nebula-mesh/internal/store"
 )
+
+func TestPoll_SEC_PERSIST_001DeliversSuccessorRevocations(t *testing.T) {
+	srv, st := newTestServer(t)
+	identity := enrolledFixture(t, srv)
+	ctx := t.Context()
+	peer, err := st.GetHost(ctx, identity.hostID)
+	require.NoError(t, err)
+	current, err := st.GetCA(ctx, peer.CAID)
+	require.NoError(t, err)
+	successor, err := pki.RotateAndStoreCA(ctx, st, srv.master, srv.logger, current)
+	require.NoError(t, err)
+	_, _, unrelated := createOperatorWithCA(t, srv)
+	now := time.Now()
+	for i, ca := range []*models.CA{current, successor, unrelated} {
+		fingerprint := strings.Repeat(string(rune('a'+i)), 64)
+		network := &models.Network{ID: ca.ID, Name: ca.ID, CAID: ca.ID, CIDRs: []string{"10.0.0.0/24"}, CreatedAt: now}
+		require.NoError(t, st.CreateNetwork(ctx, network))
+		host := &models.Host{ID: ca.ID, NetworkID: network.ID, CAID: ca.ID, Name: ca.ID,
+			NebulaIPs: []string{"10.0.0.10"}, Role: models.HostRoleHost, Status: models.HostStatusEnrolled,
+			CertFingerprint: fingerprint, CreatedAt: now, UpdatedAt: now}
+		require.NoError(t, st.CreateHost(ctx, host))
+		require.NoError(t, st.UpdateHost(ctx, host))
+		if ca == successor {
+			version, err := st.GetNetworkConfigVersion(ctx, peer.NetworkID)
+			require.NoError(t, err)
+			require.NoError(t, st.UpdateHostConfigVersion(ctx, peer.ID, version))
+		}
+		_, err := st.BlockHostAndAddToBlocklist(ctx, host.ID, "test revocation")
+		require.NoError(t, err)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/agent/updates", nil)
+	signPoll(t, request, identity)
+	recorder := httptest.NewRecorder()
+	srv.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var response agentUpdatesResponse
+	require.NoError(t, json.NewDecoder(recorder.Body).Decode(&response))
+	require.NotNil(t, response.CACertPEM)
+	require.Contains(t, *response.CACertPEM, successor.CertPEM)
+	want := []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}
+	require.Equal(t, want, response.Blocklist)
+	require.NotNil(t, response.ConfigYAML, "successor revocation must invalidate the predecessor's current config")
+	var config struct {
+		PKI struct {
+			Blocklist []string `yaml:"blocklist"`
+		} `yaml:"pki"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(*response.ConfigYAML), &config))
+	require.Equal(t, want, config.PKI.Blocklist)
+
+	t.Run("initial config before first poll", func(t *testing.T) {
+		initial, err := srv.renderHostConfig(t.Context(), peer)
+		require.NoError(t, err)
+		require.NoError(t, yaml.Unmarshal(initial, &config))
+		require.Equal(t, want, config.PKI.Blocklist)
+	})
+	t.Run("no successor trust when config version is unavailable", func(t *testing.T) {
+		srv.store = unavailableRotationConfigVersion{Store: st}
+		defer func() { srv.store = st }()
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/agent/updates", nil)
+		signPoll(t, request, identity)
+		recorder := httptest.NewRecorder()
+		srv.ServeHTTP(recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var response agentUpdatesResponse
+		require.NoError(t, json.NewDecoder(recorder.Body).Decode(&response))
+		require.Nil(t, response.CACertPEM)
+	})
+}
+
+type unavailableRotationConfigVersion struct{ store.Store }
+
+func (unavailableRotationConfigVersion) GetNetworkConfigVersion(context.Context, string) (int, error) {
+	return 0, errors.New("fixture config version unavailable")
+}
 
 func TestPollRenewalWithSuccessorReturnsBothCARoots(t *testing.T) {
 	srv, st := newTestServer(t)

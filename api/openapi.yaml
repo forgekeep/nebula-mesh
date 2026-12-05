@@ -990,6 +990,7 @@ components:
           type: integer
           minimum: 1
         blocklist:
+          description: Revoked fingerprints for the host CA and its active same-owner rotation successor, including legacy unscoped entries.
           type: array
           items:
             type: string

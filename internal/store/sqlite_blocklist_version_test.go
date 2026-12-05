@@ -85,6 +85,20 @@ func TestBlockHostAndAddToBlocklistBumpsEveryNetworkForCA(t *testing.T) {
 	fixture.requireDeltas(t, fixture.versions, 1, 1, 0)
 }
 
+func TestMigration036_SEC_PERSIST_001RedeliversRotationConfigExactlyOnce(t *testing.T) {
+	fixture := newCAScopedVersionFixture(t)
+	st, ctx := fixture.store, t.Context()
+	predecessor, err := st.GetCA(ctx, fixture.primary.CAID)
+	requireStoreTestNoError(t, err)
+	successor := meshImportCA("successor", "successor-fingerprint", predecessor.OwnerOperatorID, &predecessor.ID, time.Now())
+	requireStoreTestNoError(t, st.CreateCA(ctx, successor))
+	mustExec(t, st.db, `DELETE FROM schema_migrations WHERE name = '036_redeliver_rotation_config.up.sql'`)
+	requireStoreTestNoError(t, st.Migrate(ctx))
+	fixture.requireDeltas(t, fixture.versions, 1, 1, 0)
+	requireStoreTestNoError(t, st.Migrate(ctx))
+	fixture.requireDeltas(t, fixture.versions, 1, 1, 0)
+}
+
 func TestDeleteHostAndBlockCertBumpsEveryNetworkForCA(t *testing.T) {
 	fixture := newCAScopedVersionFixture(t)
 	if err := fixture.store.DeleteHostAndBlockCert(t.Context(), fixture.host.ID, "test"); err != nil {

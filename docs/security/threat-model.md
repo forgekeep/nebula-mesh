@@ -95,7 +95,7 @@ Trust zones, from least to most trusted:
 - **Spoofing**: identity is the certificate fingerprint; the Ed25519 PoP signature is verified against *that host's* `signing_pub_pem`. Host A cannot poll as host B without B's signing key.
 - **Replay**: per-host nonce + ±5 min timestamp window.
 - **Retry containment**: a failed local re-enrollment waits with a context-aware exponential backoff (1 second through 1 minute) before creating the next immediately-polling Poller, preventing persistent local failures from producing an unbounded authenticated request loop.
-- **Information disclosure**: peer config and blocklist scoped to the polling host's own CA/network (#203).
+- **Information disclosure**: peer config is scoped to the polling host's network. The blocklist is scoped to the host's CA and, during trust overlap, its active same-owner successor; legacy orphan rows remain a fail-safe exception (#203).
 - **Revocation**: blocked → `403`; deleted → `410`; rotation overlap bounded by `prev_cert_fingerprint` / `cert_rotated_at`.
 
 ### E5 — OIDC

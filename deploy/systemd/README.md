@@ -32,10 +32,11 @@ The service reads `NEBULA_MGMT_CA_PASSPHRASE` from `passphrase.env` and unlocks 
 ```sh
 sudo install -m 0755 bin/nebula-agent /usr/local/bin/nebula-agent
 
-# First run: enrolls the host and writes /etc/nebula-agent/agent.yml (mode 0600).
-sudo nebula-agent \
+# First run: prepare a private token file (see Enrollment below).
+sudo nebula-agent enroll \
   --server https://mgmt.example.com:8080 \
-  --token "$ENROLL_TOKEN"
+  --token-file /run/nebula-enroll.token
+sudo rm /run/nebula-enroll.token
 
 # The default data_dir is /etc/nebula; pass --data-dir on the first run to change it.
 
@@ -43,6 +44,8 @@ sudo install -m 0644 deploy/systemd/nebula-agent.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now nebula-agent
 ```
+
+See [Enrollment](../../docs/agent.md#enrollment) for how to prepare the token file.
 
 The unit uses `ProtectSystem=strict` and grants writes only under
 `/etc/nebula`. For an imported installation whose config or PKI files live

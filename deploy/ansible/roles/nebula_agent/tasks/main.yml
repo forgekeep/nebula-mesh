@@ -36,6 +36,54 @@
     nebula_package_arch: "{{ nebula_agent_arch }}"
     nebula_package_base_url: "{{ nebula_agent_release_base_url }}"
 
+- name: Check if host has already enrolled
+  ansible.builtin.stat:
+    path: "{{ nebula_agent_data_dir }}/host.crt"
+  register: nebula_agent_cert_stat
+
+- name: Enroll (run once)
+  when: not ansible_check_mode and not nebula_agent_cert_stat.stat.exists
+  block:
+    - name: Create a temporary enrollment token file
+      ansible.builtin.tempfile:
+        path: /run
+        prefix: nebula-enroll-
+        state: file
+      register: nebula_agent_token_file
+
+    - name: Write the enrollment token
+      ansible.builtin.copy:
+        content: "{{ nebula_agent_enroll_token }}"
+        dest: "{{ nebula_agent_token_file.path }}"
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+
+    - name: Enroll without starting the foreground poller
+      ansible.builtin.command:
+        argv:
+          - nebula-agent
+          - enroll
+          - --server
+          - "{{ nebula_agent_server_url }}"
+          - --token-file
+          - "{{ nebula_agent_token_file.path }}"
+          - --data-dir
+          - "{{ nebula_agent_data_dir }}"
+          - --nebula-config-path
+          - "{{ nebula_agent_nebula_config_path }}"
+        expand_argument_vars: false
+      changed_when: true
+      no_log: true
+  always:
+    - name: Remove the temporary enrollment token file
+      ansible.builtin.file:
+        path: "{{ nebula_agent_token_file.path }}"
+        state: absent
+      when: nebula_agent_token_file.path is defined
+
+# Enrollment refuses to overwrite an existing agent.yml.
 - name: Render agent.yml
   ansible.builtin.template:
     src: agent.yml.j2
@@ -44,26 +92,6 @@
     group: root
     mode: '0640'
   notify: restart nebula-agent
-
-- name: Check if host has already enrolled
-  ansible.builtin.stat:
-    path: "{{ nebula_agent_data_dir }}/.fingerprint"
-  register: nebula_agent_fp_stat
-
-- name: Enroll (run once)
-  # We use the deprecated `enroll` subcommand here because it is the only
-  # one-shot form: the unified `nebula-agent --token …` starts the poller
-  # after enrolling, which would block this task forever. See issue #67 for
-  # the unified UX; this subcommand is supported for one release.
-  when: not nebula_agent_fp_stat.stat.exists
-  ansible.builtin.command:
-    cmd: >
-      nebula-agent enroll
-        --server {{ nebula_agent_server_url | quote }}
-        --token  {{ nebula_agent_enroll_token | quote }}
-        --data-dir {{ nebula_agent_data_dir | quote }}
-  changed_when: true
-  no_log: true
 
 - name: Enable + start nebula-agent
   ansible.builtin.systemd:

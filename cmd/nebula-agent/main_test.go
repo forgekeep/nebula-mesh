@@ -354,6 +354,26 @@ func TestRun_LeadingFlagStillReachesUnified(t *testing.T) {
 	}
 }
 
+// SEC-BOOTSTRAP-002: neither entry point accepts an enrollment secret in argv.
+func TestRun_RejectsLiteralBootstrapToken(t *testing.T) {
+	const value = "synthetic-fixture-value"
+	for _, command := range []string{"unified", "enroll"} {
+		for _, arg := range [][]string{{"--token", value}, {"--token=" + value}} {
+			args := []string{"--config", filepath.Join(t.TempDir(), "agent.yml"), "--server", "http://mgmt.example.invalid"}
+			if command == "enroll" {
+				args = append([]string{"enroll"}, args...)
+			}
+			var out bytes.Buffer
+			err := run(t.Context(), append(args, arg...), &out, &out)
+			if err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -token") {
+				t.Errorf("%s: expected literal token flag rejection before bootstrap; got %v", command, err)
+			} else if strings.Contains(err.Error()+out.String(), value) || !strings.Contains(out.String(), "-token-file") {
+				t.Errorf("%s: expected a migration hint without the argument value", command)
+			}
+		}
+	}
+}
+
 // TestRun_PositionalArgAfterFlags_Errors — a stray operand means Go stopped
 // parsing there and every later flag was dropped. Both the enroll subcommand
 // and the unified daemon path must reject it rather than run with a partial
@@ -363,7 +383,7 @@ func TestRun_PositionalArgAfterFlags_Errors(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"enroll", []string{"enroll", "--server", "https://mgmt.example.com", "correct-horse-battery-staple", "--token", "tok"}},
+		{"enroll", []string{"enroll", "--server", "https://mgmt.example.com", "correct-horse-battery-staple", "--token-file", "/nonexistent"}},
 		{"unified", []string{"--config", "/nonexistent", "correct-horse-battery-staple", "--server", "https://mgmt.example.com"}},
 		{"legacy run", []string{"run", "--config", "/nonexistent", "correct-horse-battery-staple"}},
 	}

@@ -89,9 +89,6 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w)
 	_, _ = fmt.Fprintln(w, "First run on a fresh host: nebula-agent --token-file PATH --server URL")
 	_, _ = fmt.Fprintln(w, "Every subsequent run    : nebula-agent")
-	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, "--token TOKEN is accepted wherever --token-file is, but it exposes the")
-	_, _ = fmt.Fprintln(w, "token in argv and shell history; prefer --token-file.")
 }
 
 // standbyTick is how often the daemon re-checks the filesystem for a
@@ -144,11 +141,8 @@ func waitForRekeyRetry(ctx context.Context, delay time.Duration) error {
 // re-checks every standbyTick until the operator runs `nebula-agent enroll`
 // (or systemd is told to stop the process).
 //
-// The legacy one-shot flow (`nebula-agent --server URL --token TOK`) still
-// works: when both flags are set the agent enrolls and immediately starts
-// the poll loop, just like before. That branch is used by Docker / non-
-// systemd setups and by `nebula-agent enroll` itself for its confirmation
-// poll.
+// The one-shot flow (`nebula-agent --server URL --token-file PATH`) enrolls
+// and immediately starts the poll loop for Docker / non-systemd setups.
 func runUnified(ctx context.Context, args []string, stderr io.Writer) error {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	return runUnifiedWithLogger(ctx, args, stderr, logger)
@@ -159,7 +153,6 @@ func runUnifiedWithLogger(ctx context.Context, args []string, stderr io.Writer, 
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", defaultConfigPath, "config file path")
 	serverURL := fs.String("server", "", "management server URL (one-shot enroll+poll)")
-	token := fs.String("token", "", "bootstrap token (one-shot bootstrap+poll; prefer --token-file)")
 	tokenFile := fs.String("token-file", "", "read bootstrap token from an owner-controlled file")
 	dataDir := fs.String("data-dir", "", "override data directory (one-shot flow only)")
 	nebulaConfigPath := fs.String("nebula-config-path", "", "existing Nebula config file path")
@@ -177,8 +170,8 @@ func runUnifiedWithLogger(ctx context.Context, args []string, stderr io.Writer, 
 
 	// One-shot enroll+poll path — explicit operator intent on the command
 	// line. Preserves the pre-#88 behavior.
-	if (*token != "" || *tokenFile != "") && *serverURL != "" {
-		bootstrapToken, err := readBootstrapToken(*token, *tokenFile, stderr)
+	if *tokenFile != "" && *serverURL != "" {
+		bootstrapToken, err := readBootstrapToken(*tokenFile)
 		if err != nil {
 			return err
 		}
@@ -282,7 +275,7 @@ func awaitEnrollment(ctx context.Context, logger *slog.Logger, configPath string
 			logger.Warn("nebula-agent standby — config present but rejected; fix it or set allow_insecure_http to opt out", "error", loadErr, "config", configPath, "tick", standbyTick)
 		}
 	}
-	logger.Info("nebula-agent standby — run `nebula-agent enroll --server URL --token TOK` to bind", "reason", reason, "config", configPath, "tick", standbyTick)
+	logger.Info("nebula-agent standby — run `nebula-agent enroll --server URL --token-file PATH` to bind", "reason", reason, "config", configPath, "tick", standbyTick)
 	ticker := time.NewTicker(standbyTick)
 	defer ticker.Stop()
 	for {
@@ -487,7 +480,6 @@ func runEnroll(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", defaultConfigPath, "agent config file path")
 	serverURL := fs.String("server", "", "management server URL (required)")
-	token := fs.String("token", "", "bootstrap token (never persisted; prefer --token-file)")
 	tokenFile := fs.String("token-file", "", "read bootstrap token from an owner-controlled file")
 	dataDir := fs.String("data-dir", "/etc/nebula", "Nebula data directory")
 	nebulaConfigPath := fs.String("nebula-config-path", "", "path Nebula reads its rendered config from; defaults to <data-dir>/config.yml")
@@ -502,12 +494,12 @@ func runEnroll(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	bootstrapToken, err := readBootstrapToken(*token, *tokenFile, stderr)
+	bootstrapToken, err := readBootstrapToken(*tokenFile)
 	if err != nil {
 		return err
 	}
 	if *serverURL == "" || bootstrapToken == "" {
-		return fmt.Errorf("--server and one of --token or --token-file are required")
+		return fmt.Errorf("--server and --token-file are required")
 	}
 	// Validate before agent.Enroll so a refused URL never carries the
 	// single-use enrollment token over cleartext.
@@ -636,29 +628,23 @@ func runEnroll(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	return nil
 }
 
-func readBootstrapToken(direct, path string, stderr io.Writer) (string, error) {
-	if direct != "" && path != "" {
-		return "", fmt.Errorf("use only one of --token or --token-file")
+func readBootstrapToken(path string) (string, error) {
+	if path == "" {
+		return "", nil
 	}
-	if path != "" {
-		file, err := os.Open(path) // #nosec G304 -- operator-supplied bootstrap token file
-		if err != nil {
-			return "", fmt.Errorf("read token file: %w", err)
-		}
-		defer file.Close()
-		contents, err := io.ReadAll(io.LimitReader(file, 16<<10))
-		if err != nil {
-			return "", fmt.Errorf("read token file: %w", err)
-		}
-		if len(contents) == 16<<10 {
-			return "", fmt.Errorf("token file is too large")
-		}
-		return strings.TrimSpace(string(contents)), nil
+	file, err := os.Open(path) // #nosec G304 -- operator-supplied bootstrap token file
+	if err != nil {
+		return "", fmt.Errorf("read token file: %w", err)
 	}
-	if direct != "" {
-		_, _ = fmt.Fprintln(stderr, "warning: --token may be retained in shell history; prefer --token-file")
+	defer file.Close()
+	contents, err := io.ReadAll(io.LimitReader(file, 16<<10))
+	if err != nil {
+		return "", fmt.Errorf("read token file: %w", err)
 	}
-	return strings.TrimSpace(direct), nil
+	if len(contents) == 16<<10 {
+		return "", fmt.Errorf("token file is too large")
+	}
+	return strings.TrimSpace(string(contents)), nil
 }
 
 func confirmBootstrapPoll(ctx context.Context, cfg *config.AgentConfig, stdout, stderr io.Writer, workflow string) {

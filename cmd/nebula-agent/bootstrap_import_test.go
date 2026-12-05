@@ -146,10 +146,11 @@ func TestBootstrapPurposeStateRefusesBeforeNetwork(t *testing.T) {
 				configPath = fixture.agentConfigPath
 				nebulaConfigPath = fixture.nebulaConfigPath
 			}
+			tokenFile := writeTestBootstrapToken(t, dir, test.token)
 			var stdout, stderr bytes.Buffer
 			err := run(t.Context(), []string{
 				"enroll", "--config", configPath, "--server", server.URL,
-				"--token", test.token, "--data-dir", filepath.Dir(nebulaConfigPath),
+				"--token-file", tokenFile, "--data-dir", filepath.Dir(nebulaConfigPath),
 				"--nebula-config-path", nebulaConfigPath,
 			}, &stdout, &stderr)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -165,27 +166,20 @@ func TestBootstrapPurposeStateRefusesBeforeNetwork(t *testing.T) {
 	}
 }
 
-func TestReadBootstrapTokenSources(t *testing.T) {
-	var stderr bytes.Buffer
-	token, err := readBootstrapToken("nme_direct-secret", "", &stderr)
-	if err != nil || token != "nme_direct-secret" {
-		t.Fatalf("direct token = %q, %v", token, err)
-	}
-	if !strings.Contains(stderr.String(), "shell history") || strings.Contains(stderr.String(), token) {
-		t.Fatalf("direct-token warning = %q", stderr.String())
-	}
-
-	path := filepath.Join(t.TempDir(), "bootstrap.token")
-	if err := os.WriteFile(path, []byte("nmi_file-secret\n"), 0o600); err != nil {
+func writeTestBootstrapToken(t *testing.T, dir, token string) string {
+	t.Helper()
+	path := filepath.Join(dir, "bootstrap.token")
+	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stderr.Reset()
-	token, err = readBootstrapToken("", path, &stderr)
-	if err != nil || token != "nmi_file-secret" || stderr.Len() != 0 {
-		t.Fatalf("file token = %q, %v; stderr=%q", token, err, stderr.String())
-	}
-	if _, err := readBootstrapToken("nme_one", path, &stderr); err == nil {
-		t.Fatal("combined token sources accepted")
+	return path
+}
+
+func TestReadBootstrapTokenFile(t *testing.T) {
+	path := writeTestBootstrapToken(t, t.TempDir(), "nmi_file-secret")
+	token, err := readBootstrapToken(path)
+	if err != nil || token != "nmi_file-secret" {
+		t.Fatalf("file token did not round-trip: %v", err)
 	}
 }
 

@@ -98,13 +98,10 @@ The package:
 - on upgrade leaves the current enable-state alone, and leaves `/etc/nebula-agent/agent.yml` and `/etc/nebula/{host.crt,host.key,ca.crt,config.yml}` untouched;
 - on removal stops and disables the service but keeps `/etc/nebula-agent` and `/etc/nebula` intact (so host keys survive accidental removals). `apt purge` / `dnf remove --purge` will additionally delete the system user.
 
-Bind the host with one command after install:
-
-```sh
-sudo nebula-agent enroll --server <url> --token <token>
-```
-
-The running daemon detects the freshly written files within ~10 seconds and transitions from idle-standby to the poll loop without a restart. See [Enrollment](#enrollment) for the full flow.
+Bind the host with `nebula-agent enroll --server URL --token-file PATH` after
+install. The running daemon detects the freshly written files within ~10 seconds
+and transitions from idle-standby to the poll loop without a restart. See
+[Enrollment](#enrollment) for the full flow.
 
 Checksums for every artifact are published in `checksums.txt` next to the package.
 
@@ -135,10 +132,8 @@ on the host key and for sending `SIGHUP` to Nebula), and is hardened with the us
 
 ```sh
 sudo install -m 0644 deploy/systemd/nebula-agent.service /etc/systemd/system/
-# First run enrolls the host and writes /etc/nebula-agent/agent.yml (mode 0600):
-sudo install -m 0600 /dev/stdin /run/nebula-enroll.token <<<"$ENROLL_TOKEN"
-sudo nebula-agent --server https://mgmt.example.com:8080 --token-file /run/nebula-enroll.token
-sudo rm /run/nebula-enroll.token
+# Prepare and remove the private token file as described in Enrollment below.
+sudo nebula-agent enroll --server https://mgmt.example.com:8080 --token-file /run/nebula-enroll.token
 sudo systemctl daemon-reload
 sudo systemctl enable --now nebula-agent.service
 journalctl -u nebula-agent.service -f
@@ -710,13 +705,17 @@ it through `POST /api/v1/hosts/{id}/enrollment-token` (or via the UI).
 
 ### 2. On the host
 
-After `apt install` / `dnf install`, `nebula-agent.service` is already running in **idle-standby** (#88) — confirm via `systemctl status nebula-agent`. Bind the host with one command:
+After `apt install` / `dnf install`, `nebula-agent.service` is already running in **idle-standby** (#88) — confirm via `systemctl status nebula-agent`. Put the token in a root-owned file with mode `0600` (for example `/run/nebula-enroll.token` on Linux), using a secret manager or an editor rather than typing it into a command. Then bind the host:
 
 ```sh
 sudo nebula-agent enroll \
   --server https://mgmt.example.com:8080 \
-  --token "$ENROLL_TOKEN"
+  --token-file /run/nebula-enroll.token
 ```
+
+Remove the temporary file once enrollment finishes. Migrate scripts that used
+`--token` to `--token-file`: `--token` is no longer accepted. Existing enrolled
+agents do not need to enroll again.
 
 The `enroll` subcommand:
 
@@ -727,7 +726,7 @@ The `enroll` subcommand:
 - runs **one** confirmation signed poll so you see `enrollment successful (confirmation poll OK)` in the same command;
 - exits 0.
 
-The token is single-use and never persisted to disk. Pass `--force` to overwrite an existing enrollment (e.g. after key compromise) — without `--force` the command refuses to clobber `host.crt` / `agent.yml`.
+The token is single-use and is not saved by the agent. Pass `--force` to overwrite an existing enrollment (e.g. after key compromise) — without `--force` the command refuses to clobber `host.crt` / `agent.yml`.
 
 To write the rendered Nebula config somewhere other than `<data-dir>/config.yml` (e.g. when Nebula reads its config from a custom path), pass `--nebula-config-path`. The value is recorded as `nebula_config_path` in `agent.yml`, and both the initial enrollment and the running daemon write the config there.
 
@@ -746,12 +745,12 @@ The running daemon detects all four required files (`agent.yml`, `host.crt`, `ho
 
 ### 3. Containers / non-systemd setups
 
-For Docker and other systemd-less environments where there is no idle daemon to wait, the legacy one-shot flow still works:
+For Docker and other systemd-less environments, mount the token as a private secret file and use the enroll-and-poll form:
 
 ```sh
 sudo nebula-agent \
   --server https://mgmt.example.com:8080 \
-  --token "$ENROLL_TOKEN"
+  --token-file /run/secrets/nebula-enroll.token
 ```
 
 That invocation enrolls and **then** starts the poll loop in the foreground. Use it as the container's main process (`ENTRYPOINT`).
@@ -1031,7 +1030,8 @@ every host; the ±5 min window will absorb routine drift but not an unset RTC.
 In both cases the agent logs at ERROR, stops the poll loop, and exits with
 status 0 so systemd does **not** auto-restart it into the same denied state.
 To re-attach the host: create a new host record on the server (or use
-`/api/v1/hosts/{id}/reenroll`) and run `nebula-agent --token <fresh>` once.
+`/api/v1/hosts/{id}/reenroll`) and follow the [enrollment steps](#enrollment)
+with the fresh token in a private file.
 
 ### Cert rotation overlap window
 
@@ -1147,10 +1147,10 @@ creating or decoding combined-role hosts.
 
 ### `unknown command "…"` / the agent never contacts the server
 
-A mistyped subcommand — `nebula-agent enrool --server URL --token TOK` — is now
+A mistyped subcommand — `nebula-agent enrool --server URL --token-file PATH` — is now
 rejected with a usage error. Older builds fell through to the daemon path,
 where Go's flag parser stops at the first bare word and silently dropped
-`--server` and `--token`; the agent then parked in standby and never issued an
+the bootstrap flags; the agent then parked in standby and never issued an
 enrollment request. If a host "cannot enroll" but the server logs show no
 `POST /api/v1/enroll` at all, check the command line before suspecting the
 server. The same rule now applies to a stray operand between flags
@@ -1177,7 +1177,7 @@ spells out which check failed. Common causes:
 
 ### `cannot read certificate fingerprint`
 
-`nebula-agent` was launched on a host with no `host.crt`. Pass `--token TOK`
+`nebula-agent` was launched on a host with no `host.crt`. Use `--token-file`
 to enroll, or check that `data_dir/host.crt` exists (the path in `agent.yml`).
 
 ### Nebula keeps using the old config
@@ -1248,12 +1248,13 @@ Useful after the host's keys are believed compromised. Two flavours:
    # returns {"token": "...", "expires_at": "..."}
    ```
 
-   On the host:
+   On the host, put the fresh token in a private file as in [Enrollment](#enrollment):
 
    ```sh
    sudo rm /etc/nebula/{host.crt,host.key,ca.crt,config.yml} \
            /etc/nebula-agent/host.signing.key /etc/nebula-agent/agent.yml
-   sudo nebula-agent enroll --server <url> --token <new-token>
+   sudo nebula-agent enroll --server https://mgmt.example.com:8080 --token-file /run/nebula-enroll.token
+   sudo rm /run/nebula-enroll.token
    ```
 
    The running daemon (still in poll loop or already in idle-standby after

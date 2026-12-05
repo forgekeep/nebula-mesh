@@ -2,10 +2,16 @@
 # nebula-agent cloud-init bootstrap. Replace `<...>` placeholders.
 # The enrolment token is single-use and expires after 24h by default —
 # generate it freshly per host (e.g. via `nebula-mgmt host create`) and
-# inject it from your provisioning pipeline.
+# inject it from your provisioning pipeline. Treat the whole user-data
+# document as secret: the provider and cloud-init may retain copies.
 
 write_files:
-  - path: /etc/nebula-agent/agent.yml
+  - path: /run/nebula-enroll.token
+    owner: root:root
+    permissions: '0600'
+    content: '<per-host-enrolment-token>'
+  # Stage custom settings until after enroll has created agent.yml.
+  - path: /run/nebula-agent-bootstrap.yml
     permissions: '0640'
     content: |
       server_url: "https://<mgmt-server-fqdn>:8080"
@@ -22,18 +28,21 @@ write_files:
 
 runcmd:
   - |
-    set -euo pipefail
-    version="v0.3.1"
+    set -eu
+    trap 'rm -f /run/nebula-enroll.token /run/nebula-agent-bootstrap.yml' 0
+    version="v0.23.11"
     arch=$(dpkg --print-architecture)
     pkg=$(mktemp --suffix=.deb)
     curl -fsSL -o "$pkg" \
-      "https://github.com/forgekeep/nebula-mesh/releases/download/$${version}/nebula-agent_$${version#v}_linux_$${arch}.deb"
+      "https://github.com/forgekeep/nebula-mesh/releases/download/${version}/nebula-agent_${version#v}_linux_${arch}.deb"
     apt-get install -y "$pkg" || (apt-get update && apt-get install -y "$pkg")
     systemctl daemon-reload
-    if [ ! -f /etc/nebula/.fingerprint ]; then
+    if [ ! -f /etc/nebula/host.crt ]; then
       nebula-agent enroll \
         --server "https://<mgmt-server-fqdn>:8080" \
-        --token  "<per-host-enrolment-token>" \
+        --token-file /run/nebula-enroll.token \
         --data-dir /etc/nebula
+      install -m 0600 /run/nebula-agent-bootstrap.yml /etc/nebula-agent/agent.yml
+      systemctl restart nebula-agent.service
     fi
     systemctl enable --now nebula-agent.service

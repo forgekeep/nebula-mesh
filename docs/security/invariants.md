@@ -546,6 +546,19 @@ When changing rejected CLI argument diagnostics, verify:
 3. Do the diagnostic category, ignored-flags explanation, and help hint remain
    actionable?
 
+## SEC-BOOTSTRAP-002: agent bootstrap secrets stay out of argv
+
+The agent accepts enrollment and mesh-import credentials only via `--token-file`.
+Linux provisioning examples must pass only the path, restrict file access to the
+account running the agent, and remove transient copies when no longer needed.
+The agent must reject the old literal flag without echoing its value.
+
+- `cmd/nebula-agent/main.go`: both bootstrap entry points read bounded file input.
+- `cmd/nebula-agent/main_test.go`: `TestRun_RejectsLiteralBootstrapToken` covers
+  both entry points and both literal flag forms without accessing a server.
+- `cmd/nebula-agent/enroll_test.go`: `TestEnrollSubcommand_WritesFiles` verifies
+  file-based enrollment reaches the test server and creates the enrollment files.
+
 ## SEC-PERSIST-001: atomic durable security state
 
 ### Rule

@@ -19,9 +19,9 @@ if [ ! -f /etc/nebula-agent/agent.yml ]; then
     cat <<'EOF' >&2
 
   nebula-agent: not yet enrolled — service will start in idle-standby.
-  Bind the host with one command:
+  Put the enrollment token in a root-only file, then bind the host:
 
-    sudo nebula-agent enroll --server <url> --token <token>
+    sudo nebula-agent enroll --server URL --token-file /run/nebula-enroll.token
 
   The running daemon will pick up the fresh enrollment within ~10s
   without a restart.

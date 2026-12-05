@@ -144,6 +144,7 @@ func TestEnrollSubcommand_WritesFiles(t *testing.T) {
 	srv := newEnrollMockServer(t)
 
 	dir := t.TempDir()
+	tokenFile := writeTestBootstrapToken(t, dir, "tok")
 	cfgPath := filepath.Join(dir, "agent.yml")
 	dataDir := filepath.Join(dir, "nebula")
 	signingKeyPath := filepath.Join(dir, "agent", "host.signing.key")
@@ -156,7 +157,7 @@ func TestEnrollSubcommand_WritesFiles(t *testing.T) {
 		"enroll",
 		"--config", cfgPath,
 		"--server", srv.ts.URL,
-		"--token", "tok",
+		"--token-file", tokenFile,
 		"--data-dir", dataDir,
 		"--signing-key-path", signingKeyPath,
 	}, &stdout, &stderr)
@@ -215,6 +216,7 @@ func TestEnrollSubcommand_FirstPollFailureIsNonFatal(t *testing.T) {
 	srv.updatesCode.Store(int32(http.StatusInternalServerError))
 
 	dir := t.TempDir()
+	tokenFile := writeTestBootstrapToken(t, dir, "tok")
 	cfgPath := filepath.Join(dir, "agent.yml")
 	dataDir := filepath.Join(dir, "nebula")
 	signingKeyPath := filepath.Join(dir, "agent", "host.signing.key")
@@ -227,7 +229,7 @@ func TestEnrollSubcommand_FirstPollFailureIsNonFatal(t *testing.T) {
 		"enroll",
 		"--config", cfgPath,
 		"--server", srv.ts.URL,
-		"--token", "tok",
+		"--token-file", tokenFile,
 		"--data-dir", dataDir,
 		"--signing-key-path", signingKeyPath,
 	}, &stdout, &stderr)
@@ -251,6 +253,7 @@ func TestEnrollSubcommand_RefusesWhenAlreadyEnrolled(t *testing.T) {
 	srv := newEnrollMockServer(t)
 
 	dir := t.TempDir()
+	tokenFile := writeTestBootstrapToken(t, dir, "tok")
 	cfgPath := filepath.Join(dir, "agent.yml")
 	dataDir := filepath.Join(dir, "nebula")
 	signingKeyPath := filepath.Join(dir, "agent", "host.signing.key")
@@ -271,7 +274,7 @@ func TestEnrollSubcommand_RefusesWhenAlreadyEnrolled(t *testing.T) {
 		"enroll",
 		"--config", cfgPath,
 		"--server", srv.ts.URL,
-		"--token", "tok",
+		"--token-file", tokenFile,
 		"--data-dir", dataDir,
 		"--signing-key-path", signingKeyPath,
 	}, &stdout, &stderr)
@@ -290,7 +293,7 @@ func TestEnrollSubcommand_RefusesWhenAlreadyEnrolled(t *testing.T) {
 		"enroll",
 		"--config", cfgPath,
 		"--server", srv.ts.URL,
-		"--token", "tok",
+		"--token-file", tokenFile,
 		"--data-dir", dataDir,
 		"--signing-key-path", signingKeyPath,
 		"--force",
@@ -303,20 +306,21 @@ func TestEnrollSubcommand_RefusesWhenAlreadyEnrolled(t *testing.T) {
 // TestEnrollSubcommand_RequiresServerAndToken — both flags are required.
 func TestEnrollSubcommand_RequiresServerAndToken(t *testing.T) {
 	dir := t.TempDir()
+	tokenFile := writeTestBootstrapToken(t, dir, "tok")
 	cfgPath := filepath.Join(dir, "agent.yml")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
-	err := run(ctx, []string{"enroll", "--config", cfgPath, "--token", "tok"}, &stdout, &stderr)
+	err := run(ctx, []string{"enroll", "--config", cfgPath, "--token-file", tokenFile}, &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "required") {
 		t.Errorf("missing --server: err = %v", err)
 	}
 	stderr.Reset()
 	err = run(ctx, []string{"enroll", "--config", cfgPath, "--server", "https://srv"}, &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "required") {
-		t.Errorf("missing --token: err = %v", err)
+		t.Errorf("missing --token-file: err = %v", err)
 	}
 }
 
@@ -327,6 +331,7 @@ func TestEnrollSubcommand_RequiresServerAndToken(t *testing.T) {
 // untouched; --insecure-http opts out.
 func TestEnrollSubcommand_RefusesPlaintextHTTP(t *testing.T) {
 	dir := t.TempDir()
+	tokenFile := writeTestBootstrapToken(t, dir, "tok")
 	cfgPath := filepath.Join(dir, "agent.yml")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
@@ -335,7 +340,7 @@ func TestEnrollSubcommand_RefusesPlaintextHTTP(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := run(ctx, []string{
 		"enroll", "--config", cfgPath,
-		"--server", "http://mgmt.example.com:8080", "--token", "tok",
+		"--server", "http://mgmt.example.com:8080", "--token-file", tokenFile,
 		"--data-dir", filepath.Join(dir, "nebula"),
 	}, &stdout, &stderr)
 	if err == nil || !strings.Contains(err.Error(), "refusing plaintext http") {
@@ -361,6 +366,7 @@ func TestRun_LeavesStandbyAfterFilesAppear(t *testing.T) {
 	srv := newEnrollMockServer(t)
 
 	dir := t.TempDir()
+	tokenFile := writeTestBootstrapToken(t, dir, "tok")
 	cfgPath := filepath.Join(dir, "agent.yml")
 	dataDir := filepath.Join(dir, "nebula")
 	signingKeyPath := filepath.Join(dir, "agent", "host.signing.key")
@@ -384,7 +390,7 @@ func TestRun_LeavesStandbyAfterFilesAppear(t *testing.T) {
 			"enroll",
 			"--config", cfgPath,
 			"--server", srv.ts.URL,
-			"--token", "tok",
+			"--token-file", tokenFile,
 			"--data-dir", dataDir,
 			"--signing-key-path", signingKeyPath,
 		}, &b, &b)

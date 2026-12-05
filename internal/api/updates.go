@@ -74,7 +74,7 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 			s.recordAuditAction(r.Context(), auditHostAuthFailed, "", authReasonGone)
 			writeRevocation(w, http.StatusGone, revocationGoneResponse{
 				Reason:  "gone",
-				Message: "host row no longer exists; agent should stop and re-enroll if a fresh --token is provisioned",
+				Message: "host row no longer exists; agent should stop and re-enroll if a fresh token is provisioned",
 				At:      time.Now().UTC(),
 			})
 			return

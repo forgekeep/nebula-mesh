@@ -200,10 +200,20 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.metrics.recordSignature(host.CAID)
 			// Save outside CA lock — DB I/O does not need CA access
-			saveErr := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter)
+			saveErr := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter, &signed.identity)
 			switch {
 			case errors.Is(saveErr, store.ErrCARetired):
 				s.metrics.recordRenewal(resultDenied)
+			case errors.Is(saveErr, store.ErrIssuanceNotAllowed):
+				// SEC-PERSIST-001: an edit to a certificate-bound field landed
+				// while signing. Renew from the durable identity on a later
+				// poll; this one answers with the current host state.
+				s.metrics.recordRenewal(resultDenied)
+				if reloaded, getErr := s.store.GetHost(r.Context(), host.ID); getErr != nil {
+					s.logger.Error("reload host after denied renewal", "host", host.Name, "error", getErr)
+				} else {
+					host = reloaded
+				}
 			case saveErr != nil:
 				s.metrics.recordRenewal(resultError)
 				s.logger.Error("save renewed cert", "host", host.Name, "error", saveErr)
@@ -410,6 +420,7 @@ type signResult struct {
 	fp        string
 	notBefore time.Time
 	notAfter  time.Time
+	identity  models.CertificateIdentity
 }
 
 // signHostCert re-signs the host certificate with the same public key and fresh expiry.
@@ -476,5 +487,6 @@ func (s *Server) signHostCert(ctx context.Context, host *models.Host, certInfo *
 		fp:        fp,
 		notBefore: newCert.NotBefore(),
 		notAfter:  newCert.NotAfter(),
+		identity:  models.CertificateIdentityFromHost(host),
 	}, nil
 }

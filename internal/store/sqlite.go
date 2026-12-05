@@ -2685,11 +2685,12 @@ func (s *SQLiteStore) enrollHostWithConsumedToken(
 
 // SaveCertificateAndUpdateHostCert atomically saves a certificate and
 // updates the host's cert metadata if the signing certificate is still
-// current and the host remains unblocked. The previous fingerprint
+// current, the host remains unblocked, and the identity carried in the
+// certificate still matches the durable host. The previous fingerprint
 // is parked in prev_cert_fingerprint with cert_rotated_at = now() so the
 // poll handler can accept either fingerprint during the rotation overlap
 // window (ADR 0004 §7.1).
-func (s *SQLiteStore) SaveCertificateAndUpdateHostCert(ctx context.Context, hostID, signedFrom string, certPEM []byte, fp string, notBefore, notAfter time.Time) error {
+func (s *SQLiteStore) SaveCertificateAndUpdateHostCert(ctx context.Context, hostID, signedFrom string, certPEM []byte, fp string, notBefore, notAfter time.Time, signedIdentity *models.CertificateIdentity) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -2711,7 +2712,12 @@ func (s *SQLiteStore) SaveCertificateAndUpdateHostCert(ctx context.Context, host
 	if err != nil {
 		return fmt.Errorf("check current host certificate before rotation: %w", err)
 	}
-	if status == models.HostStatusBlocked || current != signedFrom {
+	state, err := s.loadEnrollmentHostStateInTx(ctx, tx, hostID)
+	if err != nil {
+		return err
+	}
+	if status == models.HostStatusBlocked || current != signedFrom ||
+		(signedIdentity != nil && !signedIdentity.Equal(state.identity)) {
 		return ErrIssuanceNotAllowed
 	}
 

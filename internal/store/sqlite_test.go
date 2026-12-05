@@ -927,7 +927,7 @@ func TestSaveCertificateAndUpdateHostCert(t *testing.T) {
 	// Renew with atomic method
 	newExpires := now.Add(30 * 24 * time.Hour)
 	newFP := "renewed-fp-456"
-	err := s.SaveCertificateAndUpdateHostCert(ctx, h.ID, "old-fp", []byte("new-cert"), newFP, now, newExpires)
+	err := s.SaveCertificateAndUpdateHostCert(ctx, h.ID, "old-fp", []byte("new-cert"), newFP, now, newExpires, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -958,12 +958,40 @@ func TestSaveCertificateAndUpdateHostCert(t *testing.T) {
 	}
 }
 
+func TestSaveCertificateAndUpdateHostCert_SEC_PERSIST_001RejectsStaleIdentity(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	host := createTestHost(t, s, createTestNetwork(t, s))
+	now := time.Now()
+	requireStoreTestNoError(t, s.SaveCertificateAndEnrollHost(ctx, host.ID, []byte("old-cert"), "old-fp", now, now.Add(time.Hour)))
+	before, err := s.GetHost(ctx, host.ID)
+	requireStoreTestNoError(t, err)
+	before.Groups = []string{"updated-group"}
+	before.PendingRekey = true
+	requireStoreTestNoError(t, s.UpdateHost(ctx, before))
+	stale := models.CertificateIdentity{Name: host.Name, NebulaIPs: host.NebulaIPs, Groups: []string{"removed-group"}}
+	err = s.SaveCertificateAndUpdateHostCert(ctx, host.ID, "old-fp", []byte("stale-cert"), "stale-fp", now, now.Add(2*time.Hour), &stale)
+	if !errors.Is(err, ErrIssuanceNotAllowed) {
+		t.Fatalf("save stale certificate = %v, want ErrIssuanceNotAllowed", err)
+	}
+	current, err := s.GetCertificateInfo(ctx, host.ID)
+	requireStoreTestNoError(t, err)
+	if current.Fingerprint != "old-fp" || current.PEM != "old-cert" {
+		t.Fatalf("stale write changed the current certificate: %+v", current)
+	}
+	after, err := s.GetHost(ctx, host.ID)
+	requireStoreTestNoError(t, err)
+	if after.CertFingerprint != "old-fp" || after.PrevCertFingerprint != "" || !after.PendingRekey {
+		t.Fatalf("stale write changed the host certificate or rekey state: %+v", after)
+	}
+}
+
 func TestSaveCertificateAndUpdateHostCert_HostNotFound(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 
 	now := time.Now()
-	err := s.SaveCertificateAndUpdateHostCert(ctx, "nonexistent", "", []byte("cert"), "fp", now, now.Add(time.Hour))
+	err := s.SaveCertificateAndUpdateHostCert(ctx, "nonexistent", "", []byte("cert"), "fp", now, now.Add(time.Hour), nil)
 	if err == nil {
 		t.Fatal("expected error for nonexistent host")
 	}

@@ -592,6 +592,11 @@ leave a weaker or partially applied security state.
   `Name`, `NebulaIPs`, `Groups`, or `UnsafeNetworks`, the transaction retains
   `pending_rekey` so the signed stale certificate cannot settle the newer
   identity.
+- Renewal and operator re-signing compare the identity carried in the signed
+  certificate with the durable row in the certificate write transaction, and
+  refuse the write when they differ. A denied renewal delivers no certificate
+  and answers from the reloaded host state, so a removed group cannot gain a
+  fresh validity window.
 - Token-based re-enrollment revokes unexpired predecessor certificates by
   their issuing CAs and clears the previous poll overlap. Revocations, peer
   configuration versions, token consumption, and the replacement commit in one
@@ -726,6 +731,8 @@ leave a weaker or partially applied security state.
   `TestPollerRejectsInvalidRotationCABundleBeforeWriting` preserves all update
   files on malformed bundles; `TestPollerAppliesRotationCABundleAndBlocklistConfig`
   covers delivery of the blocklist with a valid bundle.
+- `internal/store/sqlite_test.go` covers the stale-identity renewal refusal;
+  `internal/api/updates_denied_renewal_test.go` covers the poll response.
 - `internal/api/updates_test.go` checks both revocation scopes in the poll and
   rendered config, with foreign CA entries excluded.
   `internal/store/sqlite_blocklist_version_test.go` verifies one-time

@@ -66,7 +66,7 @@ func TestRevocationEnforcedByNebulaAcrossCAOverlap(t *testing.T) {
 	allowed := revocationFixtureIdentity(t, original, "allowed", "192.0.2.3")
 	next := revocationFixtureIdentity(t, successor, "successor-peer", "192.0.2.4")
 	require.NoError(t, s.SaveCertificateAndEnrollHost(ctx, host.ID, previous.pem, previous.fp, previous.cert.NotBefore(), previous.cert.NotAfter()))
-	require.NoError(t, s.SaveCertificateAndUpdateHostCert(ctx, host.ID, previous.fp, current.pem, current.fp, current.cert.NotBefore(), current.cert.NotAfter()))
+	require.NoError(t, s.SaveCertificateAndUpdateHostCert(ctx, host.ID, previous.fp, current.pem, current.fp, current.cert.NotBefore(), current.cert.NotAfter(), nil))
 
 	var rejected atomic.Int64
 	gatewayLogger := slog.New(&revocationLog{count: &rejected, handler: log.Handler()})

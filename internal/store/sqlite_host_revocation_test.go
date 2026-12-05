@@ -28,6 +28,7 @@ func addHostCertificateHistory(t *testing.T, s *SQLiteStore, hostID, prefix stri
 			fingerprint,
 			now.Add(-time.Hour),
 			now.Add(time.Hour),
+			nil,
 		)
 		if err != nil {
 			t.Fatalf("save certificate %s: %v", fingerprint, err)
@@ -261,7 +262,7 @@ func TestHostCertificate_SEC_PERSIST_001RejectsLateWritesAfterBlock(t *testing.T
 	if _, err := s.BlockHostAndAddToBlocklist(ctx, host.ID, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveCertificateAndUpdateHostCert(ctx, host.ID, current, []byte("replacement"), "renewed", now, now.Add(time.Hour)); !errors.Is(err, ErrIssuanceNotAllowed) {
+	if err := s.SaveCertificateAndUpdateHostCert(ctx, host.ID, current, []byte("replacement"), "renewed", now, now.Add(time.Hour), nil); !errors.Is(err, ErrIssuanceNotAllowed) {
 		t.Fatalf("renewal after block error = %v, want ErrIssuanceNotAllowed", err)
 	}
 	if err := s.SaveCertificateAndEnrollHost(ctx, host.ID, []byte("replacement"), "enrolled", now, now.Add(time.Hour)); !errors.Is(err, ErrIssuanceNotAllowed) {
@@ -274,7 +275,7 @@ func TestHostCertificate_SEC_PERSIST_001RejectsLateWritesAfterBlock(t *testing.T
 	if _, err := s.UnblockHost(ctx, host.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveCertificateAndUpdateHostCert(ctx, host.ID, current, []byte("replacement"), "renewed", now, now.Add(time.Hour)); !errors.Is(err, ErrIssuanceNotAllowed) {
+	if err := s.SaveCertificateAndUpdateHostCert(ctx, host.ID, current, []byte("replacement"), "renewed", now, now.Add(time.Hour), nil); !errors.Is(err, ErrIssuanceNotAllowed) {
 		t.Fatalf("renewal after unblock error = %v, want ErrIssuanceNotAllowed", err)
 	}
 }

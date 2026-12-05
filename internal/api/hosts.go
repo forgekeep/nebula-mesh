@@ -504,7 +504,7 @@ func (s *Server) handleRotateCert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to sign new cert")
 		return
 	}
-	if err := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter); err != nil {
+	if err := s.store.SaveCertificateAndUpdateHostCert(r.Context(), host.ID, certInfo.Fingerprint, signed.certPEM, signed.fp, signed.notBefore, signed.notAfter, &signed.identity); err != nil {
 		if errors.Is(err, store.ErrCARetired) {
 			writeError(w, http.StatusForbidden, store.ErrCARetired.Error())
 			return

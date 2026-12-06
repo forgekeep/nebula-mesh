@@ -579,6 +579,17 @@ silently fall back to argv or environment variables.
 - `cmd/nebula-mgmt/credentials_unix_test.go` checks file validation and exact
   credential delivery to the API without putting secret values in argv.
 
+## SEC-AVAIL-001: bound retained management connections
+
+The management listener keeps at most 256 idle HTTP connections across clients,
+independent of source IP or authentication. When the budget fills, close the
+oldest idle connection; active and hijacked connections are not part of the
+budget. Keep the existing handshake/header and request timeouts. The budget
+does not replace edge controls for active connections or handshake floods.
+
+`internal/cli/idle_connections_test.go` checks eviction, state transitions,
+and release of the underlying TLS socket.
+
 ## SEC-PERSIST-001: atomic durable security state
 
 ### Rule

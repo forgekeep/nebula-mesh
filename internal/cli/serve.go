@@ -323,6 +323,7 @@ func Serve(configPath string, insecureHTTP bool) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		ConnState:         limitIdleConnections(256),
 		// Tighter than net/http's DefaultMaxHeaderValueCount of 500. Browsers
 		// send ~20 header lines, the agent fewer, and a reverse proxy adds a
 		// handful, so 100 leaves several times the headroom any real client

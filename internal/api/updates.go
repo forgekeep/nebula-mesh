@@ -72,16 +72,14 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 		// that case the agent gets a structured 410 gone so it stops the
 		// poll loop instead of retrying forever.
 		if s.fingerprintInBlocklist(r.Context(), fingerprint) {
-			s.recordAuditAction(r.Context(), auditHostAuthFailed, "", authReasonGone)
 			writeRevocation(w, http.StatusGone, revocationGoneResponse{
-				Reason:  "gone",
+				Reason:  authReasonGone,
 				Message: "host row no longer exists; agent should stop and re-enroll if a fresh token is provisioned",
 				At:      time.Now().UTC(),
 			})
 			return
 		}
-		s.recordAuditAction(r.Context(), auditHostAuthFailed, "", authReasonUnknownFingerprint)
-		writeError(w, http.StatusUnauthorized, "unknown_fingerprint")
+		writeError(w, http.StatusUnauthorized, authReasonUnknownFingerprint)
 		return
 	}
 	if err != nil {
@@ -144,7 +142,7 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 			// Window expired: this old fingerprint should no longer be
 			// accepted. Treat as unknown so the agent re-enrolls.
 			s.recordAuditAction(r.Context(), auditHostAuthFailed, host.ID, authReasonUnknownFingerprint)
-			writeError(w, http.StatusUnauthorized, "unknown_fingerprint")
+			writeError(w, http.StatusUnauthorized, authReasonUnknownFingerprint)
 			return
 		}
 	}

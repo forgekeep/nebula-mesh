@@ -201,7 +201,7 @@ The deciding factors:
 - **Replay protection.** Timestamp window + nonce LRU (above). Documented clock-skew expectation: NTP synced to within 60 s.
 - **Rate-limit interaction.** Keep the `agent_poll` bucket as defence-in-depth. Successful auth does **not** bypass the bucket; we already issue 60/120 which is generous for the typical 30 s poll interval.
 - **Backwards compatibility.** Server-side `agent_auth: legacy | signature | strict` flag in `server.yml`. `legacy` accepts unsigned polls (today's behaviour), `signature` accepts both unsigned and signed (warns on unsigned via audit entry), `strict` rejects unsigned with `400 missing_signature`. Default flips `legacy → signature` in the same release the agent learns to sign; flips `signature → strict` two releases later. Agents bumped in parallel so users who upgrade both at once never see a regression.
-- **Audit telemetry.** New entries: `host.auth.failed` (with reason: `unknown_fingerprint | bad_signature | timestamp_skew | replayed_nonce | revoked | gone`), `host.auth.legacy_accepted` (signature mode only, for migration visibility), `host.rotate-cert.requested`, `host.reenroll.requested`.
+- **Audit telemetry.** `host.auth.failed` records denials after proof admission only; see [SEC-AUDIT-001](../security/invariants.md#sec-audit-001-agent-proof-admission-before-durable-audit). Other audit entries include `host.auth.legacy_accepted` (signature mode only, for migration visibility), `host.rotate-cert.requested`, and `host.reenroll.requested`.
 
 ### 7.2 Out of scope for the follow-up implementation
 

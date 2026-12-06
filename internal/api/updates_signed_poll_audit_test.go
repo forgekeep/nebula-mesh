@@ -13,22 +13,13 @@ import (
 	"github.com/forgekeep/nebula-mesh/internal/store"
 )
 
-// TestSignedPoll_AuditRowPerBranch drives each failure branch of
-// handleAgentUpdates (internal/api/updates.go) that records an
-// auditHostAuthFailed row, then reads back the audit row and validates
-// it against assertValidAuditRow (the audit-row contract test from
-// audit_validator_test.go). Pins the (reason code, resource shape)
-// contract for the signed-poll audit trail — operators key off these
-// strings when filtering the audit log, so a drift here is observable
-// to anyone running detection rules. Every audit-failed branch is
-// covered; the pre-lookup missing-headers branch intentionally does
-// not audit (see TestSignedPoll_MissingHeadersNotAudited).
+// SEC-AUDIT-001: rejected proofs must not create durable audit rows.
+// Denials after proof admission still carry a stable reason and host ID.
 func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 	cases := []struct {
-		name         string
-		setup        func(t *testing.T, srv *Server) (req *http.Request, wantStatus int)
-		wantReason   string
-		wantResource string // "" means: must be empty (early-stage branch)
+		name       string
+		setup      func(t *testing.T, srv *Server) (req *http.Request, wantStatus int)
+		wantReason string // empty means no durable audit row
 	}{
 		{
 			name: "unknown_fingerprint",
@@ -43,8 +34,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, bogus)
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonUnknownFingerprint,
-			wantResource: "",
 		},
 		{
 			name: "bad_signature_empty_signing_pem",
@@ -67,8 +56,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent)
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonBadSignature,
-			wantResource: "<non-empty-host-id>",
 		},
 		{
 			name: "bad_signature_wrong_key",
@@ -79,11 +66,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent, withPrivateKey(otherPriv))
 				return req, http.StatusUnauthorized
 			},
-			wantReason: authReasonBadSignature,
-			// Resource is host.ID for branches reached AFTER fingerprint
-			// lookup. The exact ID is unknown until the fixture runs, so
-			// we just assert non-empty below.
-			wantResource: "<non-empty-host-id>",
 		},
 		{
 			name: "bad_signature_non_base64",
@@ -95,8 +77,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				req.Header.Set(corepop.HeaderSignature, "!!!not-base64!!!")
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonBadSignature,
-			wantResource: "<non-empty-host-id>",
 		},
 		{
 			name: "timestamp_unparseable",
@@ -106,8 +86,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent, withTimestamp("not-a-date"))
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonTimestampSkew,
-			wantResource: "<non-empty-host-id>",
 		},
 		{
 			name: "timestamp_skewed",
@@ -118,8 +96,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent, withTimestamp(past))
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonTimestampSkew,
-			wantResource: "<non-empty-host-id>",
 		},
 		{
 			name: "replayed_nonce",
@@ -133,16 +109,10 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				if w.Code != http.StatusOK {
 					t.Fatalf("seed poll: status = %d, body = %s", w.Code, w.Body.String())
 				}
-				// The replay attempt. NOTE: the seed poll also wrote a
-				// last-seen update; no audit row is emitted for the
-				// success path, so the only auditHostAuthFailed row is
-				// from the replay.
 				req := httptest.NewRequest(http.MethodGet, "/api/v1/agent/updates", nil)
 				signPoll(t, req, agent, withNonce("fixed-nonce-1234"))
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonReplayedNonce,
-			wantResource: "<non-empty-host-id>",
 		},
 		{
 			name: "host_blocked",
@@ -166,8 +136,7 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent)
 				return req, http.StatusForbidden
 			},
-			wantReason:   authReasonRevoked,
-			wantResource: "<non-empty-host-id>",
+			wantReason: authReasonRevoked,
 		},
 		{
 			name: "host_gone_after_delete_and_blocklist",
@@ -188,8 +157,6 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent)
 				return req, http.StatusGone
 			},
-			wantReason:   authReasonGone,
-			wantResource: "", // host row gone by the time audit is recorded
 		},
 		{
 			name: "rotation_overlap_window_expired",
@@ -220,8 +187,7 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 				signPoll(t, req, agent)
 				return req, http.StatusUnauthorized
 			},
-			wantReason:   authReasonUnknownFingerprint,
-			wantResource: "<non-empty-host-id>",
+			wantReason: authReasonUnknownFingerprint,
 		},
 	}
 
@@ -260,9 +226,7 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 
 			// Snapshot AFTER setup but BEFORE the poll. newTestServer
 			// seeds a CA (ca.created) and enrolledFixture posts hosts
-			// (host.create) — both legitimate setup audit rows. The
-			// contract under test is that the poll request itself
-			// emits exactly one audit row, no more, no less.
+			// (host.create) — both legitimate setup audit rows.
 			prereqRows, err := st.ListAuditEntries(ctx, store.AuditFilter{Limit: 100})
 			if err != nil {
 				t.Fatalf("list audit entries (prereq): %v", err)
@@ -279,12 +243,19 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 			if err != nil {
 				t.Fatalf("list audit entries (post): %v", err)
 			}
-			if delta := len(rows) - len(prereqRows); delta != 1 {
+			wantRows := 0
+			if c.wantReason != "" {
+				wantRows = 1
+			}
+			if delta := len(rows) - len(prereqRows); delta != wantRows {
 				for i, r := range rows {
 					t.Logf("row %d: action=%q actor=%q resource=%q details=%q",
 						i, r.Action, r.Actor, r.Resource, r.Details)
 				}
-				t.Fatalf("poll emitted %d audit rows, want 1", delta)
+				t.Fatalf("poll emitted %d audit rows, want %d", delta, wantRows)
+			}
+			if wantRows == 0 {
+				return
 			}
 			// rows is sorted timestamp DESC, so the row from this poll
 			// is at index 0.
@@ -297,19 +268,8 @@ func TestSignedPoll_AuditRowPerBranch(t *testing.T) {
 			if row.Details != c.wantReason {
 				t.Errorf("details = %q, want %q", row.Details, c.wantReason)
 			}
-			switch c.wantResource {
-			case "":
-				if row.Resource != "" {
-					t.Errorf("resource = %q, want empty for early-stage branch", row.Resource)
-				}
-			case "<non-empty-host-id>":
-				if row.Resource == "" {
-					t.Errorf("resource is empty; want non-empty host ID")
-				}
-			default:
-				if row.Resource != c.wantResource {
-					t.Errorf("resource = %q, want %q", row.Resource, c.wantResource)
-				}
+			if row.Resource == "" {
+				t.Error("resource is empty; want non-empty host ID")
 			}
 		})
 	}

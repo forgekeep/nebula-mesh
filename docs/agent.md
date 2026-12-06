@@ -1005,8 +1005,8 @@ The server enforces:
 - `(host_id, nonce)` not seen in the last 10 minutes by this server process.
   Otherwise → `401 replayed_nonce`.
 
-Every failure path writes a `host.auth.failed` audit entry with a structured
-`details` field containing the reason code.
+Only denials after proof of possession and nonce admission write a
+`host.auth.failed` audit entry. Rejected proofs do not write audit rows.
 
 Clock skew is a real operational concern. Run `chronyd` / `systemd-timesyncd` on
 every host; the ±5 min window will absorb routine drift but not an unset RTC.
@@ -1058,17 +1058,14 @@ expires — whichever happens first.
 
 ### Audit reason codes
 
-`host.auth.failed` entries carry one of the following reason codes in the
-`details` column. The Web UI's audit log renders them as discrete labels.
+New `host.auth.failed` entries carry one of the following reason codes in the
+`details` column. Older entries may still contain pre-admission failure codes.
 
 | Reason | Cause |
 |---|---|
-| `unknown_fingerprint` | Fingerprint not bound to any live host row (and not blocklisted). |
-| `bad_signature` | Headers missing, signature failed Ed25519 verify, or signing key absent. |
-| `timestamp_skew` | RFC3339 timestamp outside ±5 minutes. |
-| `replayed_nonce` | Duplicate `(host_id, nonce)` observed inside the idle window. |
+| `unknown_fingerprint` | A verified request used a previous fingerprint after the rotation overlap expired. |
 | `revoked` | Host is in `blocked` state — 403 was returned. |
-| `gone` | Host row deleted; fingerprint still in the blocklist — 410 was returned. |
+| `import_canceled` | A verified request matched a canceled mesh import — 410 was returned. |
 
 ## How updates work
 
@@ -1165,8 +1162,8 @@ The host cannot reach the management server's `server_url`. Verify with
 
 Read the `error` field of the response — it carries one of the structured
 reason codes (`bad_signature`, `unknown_fingerprint`, `timestamp_skew`,
-`replayed_nonce`). The matching `host.auth.failed` audit entry on the server
-spells out which check failed. Common causes:
+`replayed_nonce`). A rejected proof does not write a server audit entry.
+Common causes:
 
 - `timestamp_skew` — host clock is wrong; install `chronyd` or
   `systemd-timesyncd`.

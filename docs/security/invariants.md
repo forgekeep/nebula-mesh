@@ -164,6 +164,14 @@ and resource-scoped, TTL-bounded, and accepted at most once.
 3. Which lifecycle changes revoke outstanding proofs, and are they atomic?
 4. Does retry handling distinguish an exact replay from a conflicting payload?
 
+## SEC-AUDIT-001: agent proof admission before durable audit
+
+Agent proof failures must not create durable audit entries. A matching
+fingerprint is not proof of identity, and a replay is not a fresh request.
+Poll denials after signature, timestamp, and nonce admission may still be
+audited. `internal/api/updates_signed_poll_audit_test.go` checks both cases
+without changing the public response contract.
+
 ## SEC-REKEY-001: independent proof for host identity replacement
 
 ### Rule

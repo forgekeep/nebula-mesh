@@ -80,6 +80,9 @@
     <p id="trusted-blocklist-help">Use the source CA’s current revocation record, not the host snapshots or this preview. Enter a JSON array of certificate fingerprints. Enter <code>[]</code> only after verifying there are no revocations.</p>
     <label for="trusted-blocklist">Trusted CA blocklist</label><br>
     <textarea id="trusted-blocklist" name="trusted_blocklist" rows="4" required spellcheck="false" aria-describedby="trusted-blocklist-help"></textarea><br>
+    <p id="trusted-certificates-help">Freeze source CA issuance before collecting records. Use the issuer's records, not this preview: enter a JSON object with <code>current</code> (one fingerprint per imported host) and <code>other_unexpired</code> (all other unexpired fingerprints). The latter will be revoked at cutover; use <code>[]</code> only if there are none. Do not finalize without complete records.</p>
+    <label for="trusted-certificates">Trusted source CA certificate inventory</label><br>
+    <textarea id="trusted-certificates" name="trusted_certificates" rows="4" required spellcheck="false" aria-describedby="trusted-certificates-help"></textarea><br>
     <label><input type="checkbox" name="inventory_complete" value="true"> I confirm that all existing mesh hosts have reported.</label>
     <div style="margin-top:1em"><button type="submit" class="btn btn-danger" {{if or .Report.Blockers (not .ExpectedSatisfied)}}disabled{{end}}>Finalize and enable management</button></div>
 </form>

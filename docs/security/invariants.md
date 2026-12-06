@@ -616,6 +616,13 @@ leave a weaker or partially applied security state.
   operator to supply the current CA blocklist from a trusted source outside the
   import, even when empty. The transaction requires exact set agreement with
   the persisted host snapshots; agreement among snapshots is not authority.
+  Finalize also requires independent source CA issuance records: current
+  fingerprints must match the imported host set one-to-one, and all other
+  unexpired certificates are revoked under the source CA in the same
+  transaction. `tests/integration/e2e_mesh_import_test.go` checks refusal without
+  those records and verifies the generated peer blocklist with Nebula’s
+  certificate verifier. The server cannot infer missing records, including for
+  already finalized imports.
 - Host updates persist Host fields and reset `config_version` in the same
   transaction, so a failed update preserves both the previous firewall state
   and its published version.

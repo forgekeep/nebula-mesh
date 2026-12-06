@@ -443,8 +443,17 @@ server does not send configuration, renew certificates or change their Nebula
 files. Review the session preview, resolve every blocker, acknowledge the exact
 current warnings, inspect each proposed Host status and confirm the inventory.
 Finalize compares the displayed revision and commits the complete Host set,
-firewall, blocklist and next Network config version in one transaction. A Host
-whose certificate fingerprint appears in the imported blocklist becomes
+firewall, blocklist and next Network config version in one transaction. Finalize
+requires the source CA’s trusted revocation and issuance records and revokes
+all non-current, unexpired source certificates; see [Review and finalize](agent.md#4-review-and-finalize).
+
+An upgrade does not recover historical certificates omitted from an already
+finalized import. If you cannot account for all source credentials, move the
+mesh to a new CA and check that **every** peer has removed the old CA from its
+trust bundle. A CA marked retired on the server is not the same as a CA that
+peers no longer trust.
+
+A Host whose certificate fingerprint appears in the imported blocklist becomes
 `blocked`; every other Host becomes `enrolled`. The blocked agent receives
 `403 revoked` on its next signed poll.
 

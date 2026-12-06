@@ -251,7 +251,7 @@ func TestMeshImportWebPreviewAndFinalize(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Normalized proposal") || !strings.Contains(page.Body.String(), "adopted-host") {
 		t.Fatalf("preview page = %d / %s", page.Code, page.Body.String())
 	}
-	for _, want := range []string{"Proposed network firewall", "Inbound", "8443", "import-clients", "Outbound", "192.0.2.53/32", "Trusted CA blocklist"} {
+	for _, want := range []string{"Proposed network firewall", "Inbound", "8443", "import-clients", "Outbound", "192.0.2.53/32", "Trusted CA blocklist", "Trusted source CA certificate inventory"} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("preview is missing %q", want)
 		}
@@ -271,6 +271,10 @@ func TestMeshImportWebPreviewAndFinalize(t *testing.T) {
 		t.Fatalf("missing trusted blocklist status = %d, body = %s", response.Code, response.Body.String())
 	}
 	form.Set("trusted_blocklist", "[]")
+	if response := postFinalize(); response.Code != http.StatusBadRequest {
+		t.Fatalf("missing trusted certificate inventory status = %d, body = %s", response.Code, response.Body.String())
+	}
+	form.Set("trusted_certificates", fmt.Sprintf(`{"current":[%q],"other_unexpired":[]}`, fingerprint))
 	if response := postFinalize(); response.Code != http.StatusSeeOther {
 		t.Fatalf("finalize status = %d, body = %s", response.Code, response.Body.String())
 	}
@@ -399,6 +403,7 @@ func TestMeshImportWebFinalizePreservesRevokedHostAndEmitsBlocked(t *testing.T) 
 	}
 	form := url.Values{"revision": {"1"}, "inventory_complete": {"true"}, "_csrf": {csrfToken}}
 	form.Set("trusted_blocklist", fmt.Sprintf(`[%q]`, fingerprint))
+	form.Set("trusted_certificates", fmt.Sprintf(`{"current":[%q],"other_unexpired":[]}`, fingerprint))
 	request := httptest.NewRequest(http.MethodPost, "/ui/mesh-imports/"+session.ID+"/finalize", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for _, current := range cookies {

@@ -72,6 +72,7 @@ func TestSim_MeshImportConvergesOnlyAfterFinalize(t *testing.T) {
 	}
 	if code := h.API(http.MethodPost, "/api/v1/mesh-imports/"+created.MeshImport.ID+"/finalize", map[string]any{
 		"revision": detail.MeshImport.Revision, "inventory_complete": true, "acknowledged_warnings": []string{}, "trusted_blocklist": []string{},
+		"trusted_certificates": map[string][]string{"current": {imported.Fingerprint}, "other_unexpired": {}},
 	}, nil); code != http.StatusOK {
 		t.Fatalf("finalize import: HTTP %d", code)
 	}

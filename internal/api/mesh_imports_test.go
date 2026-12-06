@@ -329,11 +329,11 @@ func TestMeshImportAPI_PreviewAndFinalizeRequireInventoryAndWarningAcknowledgeme
 		fixture.server.ServeHTTP(response, request)
 		return response
 	}
-	response = postFinalize(meshImportFinalizeRequest{Revision: detail.MeshImport.Revision, TrustedBlocklist: []string{}})
+	response = postFinalize(meshImportFinalizeRequest{Revision: detail.MeshImport.Revision, TrustedBlocklist: []string{}, TrustedCertificates: store.MeshImportTrustedCertificates{Current: []string{registered.Fingerprint}, OtherUnexpired: []string{}}})
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("incomplete inventory status = %d, body = %s", response.Code, response.Body.String())
 	}
-	response = postFinalize(meshImportFinalizeRequest{Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{}})
+	response = postFinalize(meshImportFinalizeRequest{Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{}, TrustedCertificates: store.MeshImportTrustedCertificates{Current: []string{registered.Fingerprint}, OtherUnexpired: []string{}}})
 	if response.Code != http.StatusConflict {
 		t.Fatalf("unacknowledged warning status = %d, body = %s", response.Code, response.Body.String())
 	}
@@ -348,13 +348,14 @@ func TestMeshImportAPI_PreviewAndFinalizeRequireInventoryAndWarningAcknowledgeme
 		response = postFinalize(map[string]any{
 			"revision": detail.MeshImport.Revision, "inventory_complete": true,
 			"acknowledged_warnings": []string{detail.WarningAcknowledgements[0].Key}, "trusted_blocklist": test.value,
+			"trusted_certificates": map[string][]string{"current": {registered.Fingerprint}, "other_unexpired": {}},
 		})
 		if response.Code != test.code {
 			t.Fatalf("trusted blocklist %v: status = %d, want %d; body = %s", test.value, response.Code, test.code, response.Body.String())
 		}
 	}
 	response = postFinalize(meshImportFinalizeRequest{
-		Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{},
+		Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{}, TrustedCertificates: store.MeshImportTrustedCertificates{Current: []string{registered.Fingerprint}, OtherUnexpired: []string{}},
 		AcknowledgedWarnings: []string{detail.WarningAcknowledgements[0].Key},
 	})
 	if response.Code != http.StatusOK {
@@ -384,7 +385,7 @@ func TestMeshImportAPI_PreviewAndFinalizeRequireInventoryAndWarningAcknowledgeme
 	}
 
 	response = postFinalize(meshImportFinalizeRequest{
-		Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{},
+		Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{}, TrustedCertificates: store.MeshImportTrustedCertificates{Current: []string{registered.Fingerprint}, OtherUnexpired: []string{}},
 		AcknowledgedWarnings: []string{detail.WarningAcknowledgements[0].Key},
 	})
 	if response.Code != http.StatusConflict {
@@ -421,7 +422,7 @@ func TestMeshImportAPI_FinalizePreservesRevokedHostAndEmitsBlocked(t *testing.T)
 	}
 	body, _ := json.Marshal(meshImportFinalizeRequest{
 		Revision: detail.MeshImport.Revision, InventoryComplete: true, AcknowledgedWarnings: acknowledged,
-		TrustedBlocklist: []string{strings.ToUpper(fingerprint)},
+		TrustedBlocklist: []string{strings.ToUpper(fingerprint)}, TrustedCertificates: store.MeshImportTrustedCertificates{Current: []string{fingerprint}, OtherUnexpired: []string{}},
 	})
 	request = httptest.NewRequest(http.MethodPost, "/api/v1/mesh-imports/"+fixture.sessionID+"/finalize", bytes.NewReader(body))
 	authRequest(request)
@@ -572,7 +573,7 @@ func TestMeshImportAPI_FinalizeBlocksReconciliationConflicts(t *testing.T) {
 	fixture := newAgentImportFixture(t)
 	fixture.snapshot.Config.AmLighthouse = true
 	rehashAgentImportFixture(t, &fixture)
-	registerAgentImport(t, fixture)
+	registered := registerAgentImport(t, fixture)
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/mesh-imports/"+fixture.sessionID, nil)
 	authRequest(request)
@@ -585,7 +586,7 @@ func TestMeshImportAPI_FinalizeBlocksReconciliationConflicts(t *testing.T) {
 	if len(detail.Report.Blockers) == 0 {
 		t.Fatalf("missing lighthouse endpoint blocker: %#v", detail.Report)
 	}
-	body, _ := json.Marshal(meshImportFinalizeRequest{Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{}})
+	body, _ := json.Marshal(meshImportFinalizeRequest{Revision: detail.MeshImport.Revision, InventoryComplete: true, TrustedBlocklist: []string{}, TrustedCertificates: store.MeshImportTrustedCertificates{Current: []string{registered.Fingerprint}, OtherUnexpired: []string{}}})
 	request = httptest.NewRequest(http.MethodPost, "/api/v1/mesh-imports/"+fixture.sessionID+"/finalize", bytes.NewReader(body))
 	authRequest(request)
 	response = httptest.NewRecorder()

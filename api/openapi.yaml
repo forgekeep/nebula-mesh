@@ -1433,7 +1433,7 @@ components:
     MeshImportFinalizeRequest:
       type: object
       additionalProperties: false
-      required: [revision, inventory_complete, trusted_blocklist]
+      required: [revision, inventory_complete, trusted_blocklist, trusted_certificates]
       properties:
         revision: { type: integer, format: int64, minimum: 0 }
         inventory_complete: { type: boolean }
@@ -1443,6 +1443,23 @@ components:
           items:
             type: string
             pattern: '^\s*[a-fA-F0-9]{64}\s*$'
+        trusted_certificates:
+          type: object
+          additionalProperties: false
+          required: [current, other_unexpired]
+          description: Independent issuance records for the source CA after issuance has been frozen. Do not derive them from host snapshots.
+          properties:
+            current:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              description: The current fingerprints approved for exactly the imported host set.
+              items: { type: string, pattern: '^\s*[a-fA-F0-9]{64}\s*$' }
+            other_unexpired:
+              type: array
+              uniqueItems: true
+              description: Every other unexpired source certificate fingerprint. These are revoked at finalization.
+              items: { type: string, pattern: '^\s*[a-fA-F0-9]{64}\s*$' }
         acknowledged_warnings:
           type: [array, "null"]
           items:

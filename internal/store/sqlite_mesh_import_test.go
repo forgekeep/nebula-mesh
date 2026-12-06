@@ -605,7 +605,7 @@ func TestFinalizeMeshImport_SEC_PERSIST_001_RequiresOperatorBlocklist(t *testing
 		t.Fatal(err)
 	}
 	input := MeshImportFinalizeInput{
-		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal},
+		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}},
 		FirewallJSON: `{"inbound":[],"outbound":[]}`, Now: now.Add(time.Minute),
 	}
 	if err := s.FinalizeMeshImport(ctx, input); err == nil {
@@ -641,7 +641,7 @@ func TestFinalizeMeshImportAppliesProposalAtomically(t *testing.T) {
 	second.Host.Advanced = &models.HostAdvanced{Punchy: &advancedFalse, MTU: 1300}
 
 	input := MeshImportFinalizeInput{
-		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{first, second},
+		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{first, second}, Certificates: MeshImportTrustedCertificates{Current: []string{first.Host.CertFingerprint, second.Host.CertFingerprint}, OtherUnexpired: []string{}},
 		FirewallJSON: `{"inbound":[{"port":"22","proto":"tcp","group":"ops"}],"outbound":[]}`,
 		Blocklist:    []string{strings.Repeat("a", 64)}, Now: now.Add(time.Minute),
 	}
@@ -690,7 +690,7 @@ func TestFinalizeMeshImportPreservesRevokedHostState(t *testing.T) {
 	revoked.Host.Status = models.HostStatusBlocked
 
 	err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{revoked, ordinary},
+		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{revoked, ordinary}, Certificates: MeshImportTrustedCertificates{Current: []string{revoked.Host.CertFingerprint, ordinary.Host.CertFingerprint}, OtherUnexpired: []string{}},
 		FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: blocklist, Now: now.Add(time.Minute),
 	})
 	if err != nil {
@@ -786,7 +786,7 @@ func TestFinalizeMeshImportRejectsUntrustedRevocationInputs(t *testing.T) {
 				blocklist = test.input(proposal, fingerprint)
 			}
 			err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-				ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal},
+				ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}},
 				FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: blocklist, Now: now.Add(time.Minute),
 			})
 			want := ErrMeshImportConflict
@@ -816,7 +816,7 @@ func TestFinalizeMeshImportRejectsDivergentPersistedBlocklists(t *testing.T) {
 	first.Host.Status = models.HostStatusBlocked
 
 	err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{first, second},
+		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{first, second}, Certificates: MeshImportTrustedCertificates{Current: []string{first.Host.CertFingerprint, second.Host.CertFingerprint}, OtherUnexpired: []string{}},
 		FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
 	})
 	if !errors.Is(err, ErrMeshImportConflict) {
@@ -875,7 +875,7 @@ func TestFinalizeMeshImportRejectsStaleOrDriftedScopeWithoutPartialWrites(t *tes
 			proposal := registerMeshImportTestHost(t, s, session, "one", "10.42.0.10", now)
 			test.mutate(t, s, session)
 			err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-				ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
+				ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}}, FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
 			})
 			if !errors.Is(err, ErrMeshImportConflict) {
 				t.Fatalf("finalize error = %v, want ErrMeshImportConflict", err)
@@ -904,6 +904,7 @@ func TestFinalizeMeshImportRollsBackAllWrites(t *testing.T) {
 	setMeshImportSnapshotBlocklist(t, s, session.ID, blocklist)
 	err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
 		ID: session.ID, Revision: 2, Hosts: []MeshImportFinalizeHost{first, second},
+		Certificates: MeshImportTrustedCertificates{Current: []string{first.Host.CertFingerprint, second.Host.CertFingerprint}, OtherUnexpired: []string{strings.Repeat("d", 64)}},
 		FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: blocklist, Now: now,
 	})
 	if err == nil || !strings.Contains(err.Error(), "finalize imported host:") {
@@ -937,7 +938,7 @@ func TestFinalizeMeshImportRollsBackChallengeCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal},
+		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}},
 		FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
 	})
 	if err == nil {
@@ -979,7 +980,7 @@ func TestFinalizeAndArrivingHostSerialize(t *testing.T) {
 	go func() {
 		<-start
 		results <- s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-			ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal},
+			ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}},
 			FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
 		})
 	}()
@@ -1036,7 +1037,7 @@ func TestRegisterImportedHostAfterFinalizeReturnsNotCollecting(t *testing.T) {
 	}
 	registration := meshImportRegistration(session, challenge, "host-arriving", "10.42.0.11")
 	if err := s.FinalizeMeshImport(ctx, MeshImportFinalizeInput{
-		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal},
+		ID: session.ID, Revision: 1, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}},
 		FirewallJSON: `{"inbound":[],"outbound":[]}`, Blocklist: []string{}, Now: now.Add(time.Minute),
 	}); err != nil {
 		t.Fatal(err)
@@ -1053,7 +1054,7 @@ func TestFinalizeMeshImportRejectsStaleRevisionAndExpectedCount(t *testing.T) {
 	proposal := registerMeshImportTestHost(t, s, session, "one", "10.42.0.10", now)
 	for _, revision := range []int64{0, 2} {
 		err := s.FinalizeMeshImport(context.Background(), MeshImportFinalizeInput{
-			ID: session.ID, Revision: revision, Hosts: []MeshImportFinalizeHost{proposal}, FirewallJSON: `{}`, Blocklist: []string{}, Now: now,
+			ID: session.ID, Revision: revision, Hosts: []MeshImportFinalizeHost{proposal}, Certificates: MeshImportTrustedCertificates{Current: []string{proposal.Host.CertFingerprint}, OtherUnexpired: []string{}}, FirewallJSON: `{}`, Blocklist: []string{}, Now: now,
 		})
 		if !errors.Is(err, ErrMeshImportConflict) {
 			t.Fatalf("revision %d error = %v, want conflict", revision, err)

@@ -44,10 +44,11 @@ type meshImportDetailResponse struct {
 }
 
 type meshImportFinalizeRequest struct {
-	Revision             int64    `json:"revision"`
-	InventoryComplete    bool     `json:"inventory_complete"`
-	TrustedBlocklist     []string `json:"trusted_blocklist"`
-	AcknowledgedWarnings []string `json:"acknowledged_warnings"`
+	Revision             int64                               `json:"revision"`
+	InventoryComplete    bool                                `json:"inventory_complete"`
+	TrustedBlocklist     []string                            `json:"trusted_blocklist"`
+	TrustedCertificates  store.MeshImportTrustedCertificates `json:"trusted_certificates"`
+	AcknowledgedWarnings []string                            `json:"acknowledged_warnings"`
 }
 
 func (s *Server) handleCreateMeshImport(w http.ResponseWriter, r *http.Request) {
@@ -176,6 +177,10 @@ func (s *Server) handleFinalizeMeshImport(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, store.ErrMeshImportBlocklistInvalid.Error())
 		return
 	}
+	if len(request.TrustedCertificates.Current) == 0 || request.TrustedCertificates.OtherUnexpired == nil {
+		writeError(w, http.StatusBadRequest, store.ErrMeshImportCertificatesInvalid.Error())
+		return
+	}
 	if item.Status != models.MeshImportStatusCollecting || request.Revision != item.Revision {
 		writeError(w, http.StatusConflict, "mesh import changed since preview")
 		return
@@ -221,13 +226,13 @@ func (s *Server) handleFinalizeMeshImport(w http.ResponseWriter, r *http.Request
 	}
 	if err := s.store.FinalizeMeshImport(r.Context(), store.MeshImportFinalizeInput{
 		ID: item.ID, Revision: item.Revision, Hosts: hosts, FirewallJSON: string(firewallJSON),
-		Blocklist: request.TrustedBlocklist, Now: s.now(),
+		Blocklist: request.TrustedBlocklist, Certificates: request.TrustedCertificates, Now: s.now(),
 	}); err != nil {
-		if errors.Is(err, store.ErrMeshImportBlocklistInvalid) {
+		if errors.Is(err, store.ErrMeshImportBlocklistInvalid) || errors.Is(err, store.ErrMeshImportCertificatesInvalid) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if errors.Is(err, store.ErrMeshImportBlocklistMismatch) {
+		if errors.Is(err, store.ErrMeshImportBlocklistMismatch) || errors.Is(err, store.ErrMeshImportCertificatesMismatch) {
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}

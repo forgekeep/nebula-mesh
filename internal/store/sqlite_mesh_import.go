@@ -581,9 +581,22 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 	if input.Now.IsZero() {
 		input.Now = time.Now()
 	}
-	inputBlocklist, err := normalizeImportedBlocklist(input.Blocklist)
+	inputBlocklist, err := normalizeImportedFingerprints(input.Blocklist)
 	if input.Blocklist == nil || err != nil {
 		return ErrMeshImportBlocklistInvalid
+	}
+	current, err := normalizeImportedFingerprints(input.Certificates.Current)
+	if err != nil || len(current) == 0 || len(current) != len(input.Certificates.Current) {
+		return ErrMeshImportCertificatesInvalid
+	}
+	other, err := normalizeImportedFingerprints(input.Certificates.OtherUnexpired)
+	if err != nil || input.Certificates.OtherUnexpired == nil || len(other) != len(input.Certificates.OtherUnexpired) {
+		return ErrMeshImportCertificatesInvalid
+	}
+	for _, fingerprint := range other {
+		if containsString(current, fingerprint) {
+			return ErrMeshImportCertificatesInvalid
+		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -654,6 +667,7 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 
 	seenSnapshots := make(map[string]struct{}, len(input.Hosts))
 	seenHosts := make(map[string]struct{}, len(input.Hosts))
+	seenFingerprints := make(map[string]struct{}, len(input.Hosts))
 	finalStatuses := make(map[string]models.HostStatus, len(input.Hosts))
 	blocklistHosts := make(map[string]string, len(input.Hosts))
 	var persistedBlocklist []string
@@ -685,11 +699,15 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 			!strings.EqualFold(strings.TrimSpace(stagedFingerprint), normalizedFingerprint) {
 			return ErrMeshImportConflict
 		}
+		if !containsString(current, normalizedFingerprint) {
+			return ErrMeshImportCertificatesMismatch
+		}
+		seenFingerprints[normalizedFingerprint] = struct{}{}
 		var snapshot persistedMeshImportSnapshot
 		if err := json.Unmarshal([]byte(snapshotJSON), &snapshot); err != nil {
 			return ErrMeshImportConflict
 		}
-		snapshotBlocklist, err := normalizeImportedBlocklist(snapshot.Config.Blocklist)
+		snapshotBlocklist, err := normalizeImportedFingerprints(snapshot.Config.Blocklist)
 		if err != nil {
 			return ErrMeshImportConflict
 		}
@@ -716,6 +734,9 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 	if !equalStrings(inputBlocklist, persistedBlocklist) {
 		return ErrMeshImportBlocklistMismatch
 	}
+	if len(seenFingerprints) != len(current) || len(seenFingerprints) != len(input.Hosts) {
+		return ErrMeshImportCertificatesMismatch
+	}
 
 	for _, fingerprint := range inputBlocklist {
 		var hostID any
@@ -725,6 +746,16 @@ func (s *SQLiteStore) FinalizeMeshImport(ctx context.Context, input MeshImportFi
 		if _, err := tx.ExecContext(ctx, `INSERT INTO blocklist (fingerprint, host_id, reason, created_at, ca_id)
 			VALUES (?, ?, ?, ?, ?)`, fingerprint, hostID, "imported mesh blocklist", input.Now, caID); err != nil {
 			return fmt.Errorf("insert imported blocklist: %w", err)
+		}
+	}
+	// The source CA stays trusted after cutover, so revoke all non-current certificates before enabling management.
+	for _, fingerprint := range other {
+		if containsString(inputBlocklist, fingerprint) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO blocklist (fingerprint, reason, created_at, ca_id)
+			VALUES (?, ?, ?, ?)`, fingerprint, "non-current source CA certificate", input.Now, caID); err != nil {
+			return fmt.Errorf("revoke non-current source certificate: %w", err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO network_config (network_id, key, value) VALUES (?, 'firewall', ?)
@@ -811,7 +842,7 @@ func normalizeImportedFingerprint(value string) (string, error) {
 	return normalized, nil
 }
 
-func normalizeImportedBlocklist(values []string) ([]string, error) {
+func normalizeImportedFingerprints(values []string) ([]string, error) {
 	set := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		normalized, err := normalizeImportedFingerprint(value)

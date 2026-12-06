@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +37,7 @@ type existingMeshHost struct {
 	originalHashes                                           map[string][32]byte
 }
 
+// SEC-PERSIST-001: only an owner’s source CA records authorize the cutover.
 func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 	ts, st, _ := setupE2E(t)
 	manager, err := pki.NewCA("imported-e2e-ca", 365*24*time.Hour)
@@ -90,6 +93,19 @@ func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 
 	root := t.TempDir()
 	revokedFingerprint := strings.Repeat("a", 64)
+	previous := createExistingMeshHost(t, manager, caPEM, t.TempDir(), "peer", "10.77.0.2/16", false, revokedFingerprint)
+	previousPEM, err := os.ReadFile(previous.certPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousCert, _, err := cert.UnmarshalCertificateFromPEM(previousPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherFingerprint, err := previousCert.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
 	lighthouse := createExistingMeshHost(t, manager, caPEM, root, "lighthouse", "10.77.0.1/16", true, revokedFingerprint)
 	peer := createExistingMeshHost(t, manager, caPEM, root, "peer", "10.77.0.2/16", false, revokedFingerprint)
 	for _, host := range []*existingMeshHost{lighthouse, peer} {
@@ -146,9 +162,26 @@ func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 	if detail.HostCount != 2 || len(detail.Report.Blockers) != 0 || len(detail.Report.Warnings) != 0 {
 		t.Fatalf("mesh import preview = %#v", detail)
 	}
-	resp = apiCall(t, ts, http.MethodPost, "/api/v1/mesh-imports/"+session.MeshImport.ID+"/finalize", map[string]any{
+	finalize := map[string]any{
 		"revision": detail.MeshImport.Revision, "inventory_complete": true, "acknowledged_warnings": []string{}, "trusted_blocklist": []string{revokedFingerprint},
-	})
+	}
+	finalizePath := "/api/v1/mesh-imports/" + session.MeshImport.ID + "/finalize"
+	resp = apiCall(t, ts, http.MethodPost, finalizePath, finalize)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("finalize without source issuance records: HTTP %d: %s", resp.StatusCode, readResponse(t, resp))
+	}
+	_ = resp.Body.Close()
+	issuance := map[string][]string{
+		"current": {lighthouse.fingerprint}, "other_unexpired": {otherFingerprint},
+	}
+	finalize["trusted_certificates"] = issuance
+	resp = apiCall(t, ts, http.MethodPost, finalizePath, finalize)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("finalize with incomplete current inventory: HTTP %d: %s", resp.StatusCode, readResponse(t, resp))
+	}
+	_ = resp.Body.Close()
+	issuance["current"] = append(issuance["current"], peer.fingerprint)
+	resp = apiCall(t, ts, http.MethodPost, finalizePath, finalize)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("finalize mesh import: HTTP %d: %s", resp.StatusCode, readResponse(t, resp))
 	}
@@ -184,8 +217,23 @@ func TestE2EMeshImportPreservesKeysUntilAtomicFinalize(t *testing.T) {
 		if err := yaml.Unmarshal(configBytes, &config); err != nil {
 			t.Fatal(err)
 		}
-		if list := config.PKI.Blocklist; len(list) != 1 || list[0] != revokedFingerprint {
-			t.Fatalf("managed CA blocklist for %s = %v, want [%s]", host.name, list, revokedFingerprint)
+		list := config.PKI.Blocklist
+		if len(list) != 2 || !slices.Contains(list, revokedFingerprint) || !slices.Contains(list, otherFingerprint) {
+			t.Fatalf("managed CA blocklist for %s = %v, want both trusted revocations", host.name, list)
+		}
+		pool, err := cert.NewCAPoolFromPEM(caPEM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		if _, err := pool.VerifyCertificate(now, previousCert); err != nil {
+			t.Fatalf("source certificate should be valid before applying revocations: %v", err)
+		}
+		for _, fingerprint := range list {
+			pool.BlocklistFingerprint(fingerprint)
+		}
+		if _, err := pool.VerifyCertificate(now, previousCert); !errors.Is(err, cert.ErrBlockListed) {
+			t.Fatalf("Nebula verifier did not reject the non-current certificate: %v", err)
 		}
 		configText := string(configBytes)
 		expectedValues := []string{host.caPath, host.certPath, host.keyPath}

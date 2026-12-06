@@ -205,6 +205,13 @@ func (w *Web) handleMeshImportFinalize(rw http.ResponseWriter, r *http.Request) 
 		w.renderMeshImportDetail(rw, r, http.StatusBadRequest, item, "", store.ErrMeshImportBlocklistInvalid.Error())
 		return
 	}
+	var certificates store.MeshImportTrustedCertificates
+	values = r.PostForm["trusted_certificates"]
+	if len(values) != 1 || json.Unmarshal([]byte(values[0]), &certificates) != nil ||
+		len(certificates.Current) == 0 || certificates.OtherUnexpired == nil {
+		w.renderMeshImportDetail(rw, r, http.StatusBadRequest, item, "", store.ErrMeshImportCertificatesInvalid.Error())
+		return
+	}
 	report, snapshots, warningKeys, err := w.buildMeshImportPreview(r, item)
 	if err != nil {
 		http.Error(rw, "Failed to build mesh import preview", http.StatusInternalServerError)
@@ -241,13 +248,13 @@ func (w *Web) handleMeshImportFinalize(rw http.ResponseWriter, r *http.Request) 
 	}
 	if err := w.store.FinalizeMeshImport(r.Context(), store.MeshImportFinalizeInput{
 		ID: item.ID, Revision: item.Revision, Hosts: hosts, FirewallJSON: string(firewallJSON),
-		Blocklist: trustedBlocklist, Now: time.Now(),
+		Blocklist: trustedBlocklist, Certificates: certificates, Now: time.Now(),
 	}); err != nil {
-		if errors.Is(err, store.ErrMeshImportBlocklistInvalid) {
+		if errors.Is(err, store.ErrMeshImportBlocklistInvalid) || errors.Is(err, store.ErrMeshImportCertificatesInvalid) {
 			w.renderMeshImportDetail(rw, r, http.StatusBadRequest, item, "", err.Error())
 			return
 		}
-		if errors.Is(err, store.ErrMeshImportBlocklistMismatch) {
+		if errors.Is(err, store.ErrMeshImportBlocklistMismatch) || errors.Is(err, store.ErrMeshImportCertificatesMismatch) {
 			w.renderMeshImportDetail(rw, r, http.StatusConflict, item, "", err.Error())
 			return
 		}

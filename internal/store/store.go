@@ -30,12 +30,18 @@ type MeshImportFinalizeHost struct {
 	Host       models.Host
 }
 
+type MeshImportTrustedCertificates struct {
+	Current        []string `json:"current"`
+	OtherUnexpired []string `json:"other_unexpired"`
+}
+
 type MeshImportFinalizeInput struct {
 	ID           string
 	Revision     int64
 	Hosts        []MeshImportFinalizeHost
 	FirewallJSON string
 	Blocklist    []string // Operator-supplied CA blocklist; nil is not an explicit empty list.
+	Certificates MeshImportTrustedCertificates
 	Now          time.Time
 }
 

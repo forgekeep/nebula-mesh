@@ -879,6 +879,16 @@ revocation record, such as the operator-controlled configuration that distribute
 after verifying that no certificates are revoked. If the snapshots and the
 trusted list disagree, correct the source host configurations and recollect the
 snapshots before retrying. Do not finalize if you cannot establish that list.
+
+Freeze issuance on the source CA and use its independent issuance records to
+fill **Trusted source CA certificate inventory** (REST: `trusted_certificates`).
+Supply a JSON object with arrays `current` (the approved fingerprint for each
+host) and `other_unexpired` (every other unexpired certificate signed by that
+CA). Use an empty `other_unexpired` only after verifying there are none. The
+server requires the registered fingerprints to match `current`, and revokes
+`other_unexpired` before enabling management. Do not use agent snapshots to
+fill either array. If complete issuer records are unavailable, enroll on a
+new CA and remove the old CA from every peer’s trust instead.
 The server rejects a stale revision or any Network, CA, Host-set or blocklist
 change since collection began. A
 successful finalize commits roles, endpoints, advanced settings, firewall and

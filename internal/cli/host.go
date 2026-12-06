@@ -103,7 +103,7 @@ func doHostAction(serverURL, apiKey, method, path string, wantStatus int, verb s
 		return err
 	}
 	if apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+		return fmt.Errorf("operator API key is required")
 	}
 	if serverURL == "" {
 		return fmt.Errorf("--server is required")

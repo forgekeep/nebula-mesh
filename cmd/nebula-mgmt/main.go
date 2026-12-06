@@ -129,24 +129,28 @@ func runHost(args []string) error {
 func runHostAction(args []string, name string, action func(serverURL, apiKey, hostID string) error) error {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	id := fs.String("id", "", "host ID")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *id == "" || *apiKey == "" {
-		return fmt.Errorf("--id and --api-key are required")
+	if *id == "" {
+		return fmt.Errorf("--id is required")
 	}
-	return action(*server, *apiKey, *id)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return action(*server, apiKey, *id)
 }
 
 func runHostCreate(args []string) error {
 	fs := flag.NewFlagSet("host create", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	networkID := fs.String("network", "", "network ID")
 	name := fs.String("name", "", "host name")
 	nebulaIP := fs.String("ip", "", "nebula IP")
@@ -154,15 +158,15 @@ func runHostCreate(args []string) error {
 	groups := fs.String("groups", "", "comma-separated groups")
 	publicIP := fs.String("public-ip", "", "public IP (for lighthouse/relay)")
 	listenPort := fs.Int("listen-port", 0, "listen port (for lighthouse/relay)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
 
-	if *name == "" || *nebulaIP == "" || *networkID == "" || *apiKey == "" {
-		return fmt.Errorf("--name, --ip, --network, and --api-key are required")
+	if *name == "" || *nebulaIP == "" || *networkID == "" {
+		return fmt.Errorf("--name, --ip, and --network are required")
 	}
 
 	var groupList []string
@@ -170,26 +174,30 @@ func runHostCreate(args []string) error {
 		groupList = strings.Split(*groups, ",")
 	}
 
-	return cli.HostCreate(*server, *apiKey, *networkID, *name, *nebulaIP, *role, groupList, *publicIP, *listenPort)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.HostCreate(*server, apiKey, *networkID, *name, *nebulaIP, *role, groupList, *publicIP, *listenPort)
 }
 
 func runHostList(args []string) error {
 	fs := flag.NewFlagSet("host list", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	networkID := fs.String("network", "", "filter by network ID")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
 
-	if *apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
 	}
-
-	return cli.HostList(*server, *apiKey, *networkID)
+	return cli.HostList(*server, apiKey, *networkID)
 }
 
 func runNetwork(args []string) error {
@@ -210,21 +218,25 @@ func runNetwork(args []string) error {
 func runNetworkCreate(args []string) error {
 	fs := flag.NewFlagSet("network create", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	name := fs.String("name", "", "network name")
 	cidr := fs.String("cidr", "", "network CIDR")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
 
-	if *name == "" || *cidr == "" || *apiKey == "" {
-		return fmt.Errorf("--name, --cidr, and --api-key are required")
+	if *name == "" || *cidr == "" {
+		return fmt.Errorf("--name and --cidr are required")
 	}
 
-	return cli.NetworkCreate(*server, *apiKey, *name, *cidr)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.NetworkCreate(*server, apiKey, *name, *cidr)
 }
 
 func runUser(args []string) error {
@@ -248,37 +260,43 @@ func runUser(args []string) error {
 func runUserCreate(args []string) error {
 	fs := flag.NewFlagSet("user create", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	username := fs.String("username", "", "operator username")
-	password := fs.String("password", "", "operator password")
+	passwordFile := fs.String("password-file", "", "private file containing the new operator password")
 	displayName := fs.String("display-name", "", "operator display name")
 	role := fs.String("role", "admin", "operator role")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
 	}
-	return cli.UserCreate(*server, *apiKey, *username, *password, *displayName, *role)
+	password, err := readCredentialFile(*passwordFile, "--password-file")
+	if err != nil {
+		return err
+	}
+	return cli.UserCreate(*server, apiKey, *username, password, *displayName, *role)
 }
 
 func runUserList(args []string) error {
 	fs := flag.NewFlagSet("user list", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
-	if err := fs.Parse(args); err != nil {
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
 	}
-	return cli.UserList(*server, *apiKey)
+	return cli.UserList(*server, apiKey)
 }
 
 func runCA(args []string) error {
@@ -304,12 +322,12 @@ func runCA(args []string) error {
 func runCAImport(args []string) error {
 	fs := flag.NewFlagSet("ca import", flag.ExitOnError)
 	server := fs.String("server", "", "management server HTTPS URL (required)")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	name := fs.String("name", "", "managed CA name")
 	certFile := fs.String("cert-file", "", "existing Nebula CA certificate PEM")
 	keyFile := fs.String("key-file", "", "existing Nebula CA signing private key PEM")
 	passphraseFile := fs.String("passphrase-file", "", "file containing the encrypted key passphrase; never passed in argv")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
@@ -318,48 +336,57 @@ func runCAImport(args []string) error {
 	if *server == "" {
 		return fmt.Errorf("--server is required for ca import (HTTPS URL)")
 	}
-	return cli.CAImport(*server, *apiKey, *name, *certFile, *keyFile, *passphraseFile)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.CAImport(*server, apiKey, *name, *certFile, *keyFile, *passphraseFile)
 }
 
 func runCACreate(args []string) error {
 	fs := flag.NewFlagSet("ca create", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key (must belong to a real operator, not the legacy config key)")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing a real operator API key (not the legacy config key)")
 	name := fs.String("name", "", "CA name")
 	duration := fs.String("duration", "8760h", "CA lifetime, Go duration string (default 1 year)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *apiKey == "" || *name == "" {
-		return fmt.Errorf("--api-key and --name are required")
+	if *name == "" {
+		return fmt.Errorf("--name is required")
 	}
-	return cli.CACreate(*server, *apiKey, *name, *duration)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.CACreate(*server, apiKey, *name, *duration)
 }
 
 func runCAList(args []string) error {
 	fs := flag.NewFlagSet("ca list", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
-	if err := fs.Parse(args); err != nil {
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
 	}
-	return cli.CAList(*server, *apiKey)
+	return cli.CAList(*server, apiKey)
 }
 
 func runCARotate(args []string) error {
 	fs := flag.NewFlagSet("ca rotate", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
-	if err := fs.Parse(args); err != nil {
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	// `ca rotate` is the one command that takes a positional operand: exactly
@@ -368,11 +395,12 @@ func runCARotate(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: nebula-mgmt ca rotate [flags] <id>")
 	}
-	if *apiKey == "" {
-		return fmt.Errorf("--api-key is required")
-	}
 	id := fs.Arg(0)
-	return cli.CARotate(*server, *apiKey, id)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.CARotate(*server, apiKey, id)
 }
 
 func runAPIKey(args []string) error {
@@ -392,55 +420,63 @@ func runAPIKey(args []string) error {
 func runAPIKeyCreate(args []string) error {
 	fs := flag.NewFlagSet("apikey create", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	operator := fs.String("operator", "", "operator ID")
 	name := fs.String("name", "", "key name (optional)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *apiKey == "" || *operator == "" {
-		return fmt.Errorf("--api-key and --operator are required")
+	if *operator == "" {
+		return fmt.Errorf("--operator is required")
 	}
-	return cli.APIKeyCreate(*server, *apiKey, *operator, *name)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.APIKeyCreate(*server, apiKey, *operator, *name)
 }
 
 func runAPIKeyRevoke(args []string) error {
 	fs := flag.NewFlagSet("apikey revoke", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
 	operator := fs.String("operator", "", "operator ID")
 	id := fs.String("id", "", "API key ID")
-	if err := fs.Parse(args); err != nil {
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
-	if *apiKey == "" || *operator == "" || *id == "" {
-		return fmt.Errorf("--api-key, --operator, --id are required")
+	if *operator == "" || *id == "" {
+		return fmt.Errorf("--operator and --id are required")
 	}
-	return cli.APIKeyRevoke(*server, *apiKey, *operator, *id)
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
+	}
+	return cli.APIKeyRevoke(*server, apiKey, *operator, *id)
 }
 
 func runNetworkList(args []string) error {
 	fs := flag.NewFlagSet("network list", flag.ExitOnError)
 	server := fs.String("server", defaultManagementServerURL, "management server URL")
-	apiKey := fs.String("api-key", "", "API key")
-	if err := fs.Parse(args); err != nil {
+	apiKeyFile := fs.String("api-key-file", "", "private file containing the operator API key")
+	if err := parseRemoteFlags(fs, args); err != nil {
 		return err
 	}
 	if err := argGuard.RejectPositional(fs); err != nil {
 		return err
 	}
 
-	if *apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+	apiKey, err := readAPIKey(*apiKeyFile)
+	if err != nil {
+		return err
 	}
-
-	return cli.NetworkList(*server, *apiKey)
+	return cli.NetworkList(*server, apiKey)
 }
 
 func runOps(args []string) error {

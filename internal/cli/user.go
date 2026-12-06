@@ -31,7 +31,7 @@ func UserCreate(serverURL, apiKey, username, password, displayName, role string)
 		return err
 	}
 	if username == "" || password == "" {
-		return fmt.Errorf("--username and --password are required")
+		return fmt.Errorf("operator username and password are required")
 	}
 	body, err := json.Marshal(userCreateRequest{ // #nosec G117 -- short-lived outbound API request body to the server's operator-create endpoint, not stored on disk
 		Username: username, Password: password, DisplayName: displayName, Role: role,

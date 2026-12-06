@@ -567,6 +567,18 @@ The agent must reject the old literal flag without echoing its value.
 - `cmd/nebula-agent/enroll_test.go`: `TestEnrollSubcommand_WritesFiles` verifies
   file-based enrollment reaches the test server and creates the enrollment files.
 
+## SEC-CLI-001: operator credentials stay out of argv
+
+Remote `nebula-mgmt` commands accept operator API keys through `--api-key-file`
+only. `user create` accepts its password through `--password-file` only.
+Reject literal flags without echoing their values or initiating a request.
+Inputs are bounded, private regular files owned by the CLI user. Do not
+silently fall back to argv or environment variables.
+
+- `cmd/nebula-mgmt/main_test.go` checks rejection before network I/O.
+- `cmd/nebula-mgmt/credentials_unix_test.go` checks file validation and exact
+  credential delivery to the API without putting secret values in argv.
+
 ## SEC-PERSIST-001: atomic durable security state
 
 ### Rule

@@ -246,18 +246,26 @@ Non-interactive deployments (systemd, Docker): set `NEBULA_MGMT_MASTER_KEY` via 
 
 ### Manage hosts from the CLI
 
+Remote administration commands take `--api-key-file PATH`. `user create` also
+requires `--password-file PATH`. Pass only file paths; keep the files in a
+private directory, owned by the CLI user with mode `0600` and no extra ACLs.
+The files must be regular files, not symlinks. An ordinary trailing line ending
+is ignored; spaces in passwords are preserved. Migrate scripts using the
+removed `--api-key` and `--password` flags, and rotate credentials previously
+passed on the command line.
+
 ```sh
 # List hosts (optionally filter by network)
-nebula-mgmt host list --server https://mgmt.example.com:8080 --api-key "$API_KEY"
+nebula-mgmt host list --server https://mgmt.example.com:8080 --api-key-file "$API_KEY_FILE"
 
 # Block a host (revokes cert via blocklist, status → blocked)
-nebula-mgmt host block   --server ... --api-key "$API_KEY" --id "$HOST_ID"
+nebula-mgmt host block   --server ... --api-key-file "$API_KEY_FILE" --id "$HOST_ID"
 
 # Unblock a host (status → pending; re-enrollment required for a new cert)
-nebula-mgmt host unblock --server ... --api-key "$API_KEY" --id "$HOST_ID"
+nebula-mgmt host unblock --server ... --api-key-file "$API_KEY_FILE" --id "$HOST_ID"
 
 # Delete a host (also blocklists any existing cert)
-nebula-mgmt host delete  --server ... --api-key "$API_KEY" --id "$HOST_ID"
+nebula-mgmt host delete  --server ... --api-key-file "$API_KEY_FILE" --id "$HOST_ID"
 ```
 
 </details>
@@ -273,21 +281,21 @@ Each interactive admin should have their own operator account and per-operator A
 
 ```sh
 # List operators
-nebula-mgmt user list --server ... --api-key "$ADMIN_KEY"
+nebula-mgmt user list --server ... --api-key-file "$ADMIN_KEY_FILE"
 
 # Create another operator (admin-only API)
-nebula-mgmt user create --server ... --api-key "$ADMIN_KEY" \
-  --username alice --password 's3cret!' --display-name "Alice"
+nebula-mgmt user create --server ... --api-key-file "$ADMIN_KEY_FILE" \
+  --username alice --password-file "$ALICE_PASSWORD_FILE" --display-name "Alice"
 
 # Per-operator API key (token shown once)
-nebula-mgmt apikey create --server ... --api-key "$ADMIN_KEY" \
+nebula-mgmt apikey create --server ... --api-key-file "$ADMIN_KEY_FILE" \
   --operator "$ALICE_ID" --name laptop-cli
-nebula-mgmt apikey revoke --server ... --api-key "$ADMIN_KEY" \
+nebula-mgmt apikey revoke --server ... --api-key-file "$ADMIN_KEY_FILE" \
   --operator "$ALICE_ID" --id "$KEY_ID"
 
 # Disable / re-enable an operator — invalidates sessions and API keys atomically
-nebula-mgmt user disable --server ... --api-key "$ADMIN_KEY" --id "$ALICE_ID"
-nebula-mgmt user enable  --server ... --api-key "$ADMIN_KEY" --id "$ALICE_ID"
+nebula-mgmt user disable --server ... --api-key-file "$ADMIN_KEY_FILE" --id "$ALICE_ID"
+nebula-mgmt user enable  --server ... --api-key-file "$ADMIN_KEY_FILE" --id "$ALICE_ID"
 ```
 
 Audit log entries (`/api/v1/audit-log`) record the actor for every mutating operator/host action.
@@ -333,16 +341,16 @@ With `NEBULA_MGMT_MASTER_KEY` configured, operators can run their networks under
 
 ```sh
 # Create a CA scoped to a real operator (the legacy config key is denied)
-nebula-mgmt ca create --server ... --api-key "$OPERATOR_KEY" --name tenant-a
+nebula-mgmt ca create --server ... --api-key-file "$OPERATOR_KEY_FILE" --name tenant-a
 # → prints CA id + fingerprint
 
 # Import an existing Nebula CA from local PEM files
 nebula-mgmt ca import --server https://mgmt.example.com:8080 \
-  --api-key "$OPERATOR_KEY" --name existing-production \
+  --api-key-file "$OPERATOR_KEY_FILE" --name existing-production \
   --cert-file /secure/ca.crt --key-file /secure/ca.key
 
-nebula-mgmt ca list   --server ... --api-key "$OPERATOR_KEY"
-nebula-mgmt ca delete --server ... --api-key "$OPERATOR_KEY" --id "$CA_ID"
+nebula-mgmt ca list   --server ... --api-key-file "$OPERATOR_KEY_FILE"
+nebula-mgmt ca delete --server ... --api-key-file "$OPERATOR_KEY_FILE" --id "$CA_ID"
 ```
 
 Non-admin operators see and manage only the CAs they own; admins see all. Hosts enrolled under a tenant CA receive **that** CA's certificate, not the default one. Audit log entries (`ca.created`, `ca.deleted`, plus existing `host.*` events with the host's `ca_id`) record both the actor and the affected CA. See [ADR 0002](docs/adr/0002-per-operator-cas.md) for the encryption-at-rest design.

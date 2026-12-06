@@ -60,7 +60,7 @@ func TestCARotate_BuildsCorrectRequest(t *testing.T) {
 func TestCARotate_EmptyAPIKey(t *testing.T) {
 	err := CARotate("http://localhost:8080", "", "ca-123")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "api-key is required")
+	assert.Contains(t, err.Error(), "operator API key is required")
 }
 
 func TestCAImport_RejectsInsecureNonLoopbackBeforeReadingFiles(t *testing.T) {

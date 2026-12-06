@@ -507,7 +507,7 @@ Response (201):
 
 **CLI:**
 ```bash
-nebula-mgmt ca rotate --server https://mgmt.example.com:8080 --api-key "$API_KEY" \
+nebula-mgmt ca rotate --server https://mgmt.example.com:8080 --api-key-file "$API_KEY_FILE" \
   --id ca_xyz789
 ```
 

@@ -1,15 +1,63 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// SEC-CLI-001: rejected argv secrets must not reach the management API or diagnostics.
+func TestManagementCLIRejectsLiteralCredentials(t *testing.T) {
+	const marker = "synthetic-credential-marker"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("rejected command reached the management API")
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	for _, group := range []struct {
+		run      func([]string) error
+		commands string
+	}{
+		{runHost, "create list delete block unblock"},
+		{runNetwork, "create list"},
+		{runUser, "create list disable enable"},
+		{runCA, "create import list delete rotate"},
+		{runAPIKey, "create revoke"},
+	} {
+		for _, command := range strings.Fields(group.commands) {
+			for _, flag := range []string{"api-key", "password"} {
+				for _, args := range [][]string{{"--" + flag, marker}, {"-" + flag + "=" + marker}} {
+					err := group.run(append([]string{command, "--server", server.URL}, args...))
+					if err == nil || !strings.Contains(err.Error(), "--"+flag+"-file") || strings.Contains(err.Error(), marker) {
+						t.Fatalf("%s %s: expected replacement flag hint without the credential, got %v", command, flag, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+func credentialFixture(t *testing.T, value string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("management credential files require Unix file permissions")
+	}
+	path := filepath.Join(t.TempDir(), "credential")
+	if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 func TestRunCAImport_IsWired(t *testing.T) {
 	err := runCA([]string{
 		"import",
 		"--server", "http://mesh.example.com",
-		"--api-key", "api-key",
+		"--api-key-file", credentialFixture(t, "test-operator-fixture\n"),
 		"--name", "existing",
 		"--cert-file", "/missing/ca.crt",
 		"--key-file", "/missing/ca.key",
@@ -30,7 +78,7 @@ func TestHostActionManagementServerDefault(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			called := false
-			args := append([]string{"--api-key", "test-key", "--id", "test-host"}, tc.args...)
+			args := append([]string{"--api-key-file", credentialFixture(t, "test-operator-fixture\n"), "--id", "test-host"}, tc.args...)
 			if err := runHostAction(args, "host block", func(serverURL, _, _ string) error {
 				called = true
 				if serverURL != tc.want {
@@ -75,7 +123,7 @@ func TestManagementCLI_SEC_DIAGNOSTIC_001_DoesNotEchoUnclassifiedInput(t *testin
 			name:  "password-like user create operand",
 			value: "correct-horse-battery-staple",
 			call: func(value string) error {
-				return runUser([]string{"create", value, "--api-key", "test-key"})
+				return runUser([]string{"create", value, "--api-key-file", "test-key"})
 			},
 		},
 	}
@@ -103,15 +151,15 @@ func TestRejectsStrayPositionalArgs(t *testing.T) {
 		call func() error
 	}{
 		{"host create", func() error {
-			return runHost([]string{"create", "extra", "--name", "x", "--api-key", "k", "--ip", "10.0.0.1", "--network", "n"})
+			return runHost([]string{"create", "extra", "--name", "x", "--api-key-file", "k", "--ip", "10.0.0.1", "--network", "n"})
 		}},
-		{"host list", func() error { return runHost([]string{"list", "extra", "--api-key", "k"}) }},
+		{"host list", func() error { return runHost([]string{"list", "extra", "--api-key-file", "k"}) }},
 		{"network create", func() error {
-			return runNetwork([]string{"create", "extra", "--name", "n", "--cidr", "10.0.0.0/24", "--api-key", "k"})
+			return runNetwork([]string{"create", "extra", "--name", "n", "--cidr", "10.0.0.0/24", "--api-key-file", "k"})
 		}},
-		{"user create", func() error { return runUser([]string{"create", "extra", "--api-key", "k"}) }},
+		{"user create", func() error { return runUser([]string{"create", "extra", "--api-key-file", "k"}) }},
 		{"apikey create", func() error {
-			return runAPIKey([]string{"create", "extra", "--api-key", "k", "--operator", "o"})
+			return runAPIKey([]string{"create", "extra", "--api-key-file", "k", "--operator", "o"})
 		}},
 		{"ops mint-admin-key", func() error { return runOps([]string{"mint-admin-key", "extra", "--config", "c"}) }},
 	}
@@ -129,11 +177,11 @@ func TestRejectsStrayPositionalArgs(t *testing.T) {
 // with a positional operand. A second one means a flag was swallowed, which
 // would otherwise rotate whichever CA happened to be parsed first.
 func TestCARotate_RequiresExactlyOneOperand(t *testing.T) {
-	if err := runCA([]string{"rotate", "--api-key", "k", "ca-1", "ca-2"}); err == nil ||
+	if err := runCA([]string{"rotate", "--api-key-file", "k", "ca-1", "ca-2"}); err == nil ||
 		!strings.Contains(err.Error(), "usage:") {
 		t.Errorf("two operands: error = %v, want usage error", err)
 	}
-	if err := runCA([]string{"rotate", "--api-key", "k"}); err == nil ||
+	if err := runCA([]string{"rotate", "--api-key-file", "k"}); err == nil ||
 		!strings.Contains(err.Error(), "usage:") {
 		t.Errorf("no operand: error = %v, want usage error", err)
 	}

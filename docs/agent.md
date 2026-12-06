@@ -691,7 +691,7 @@ Create the host record and grab its token via either the UI or the CLI:
 ```sh
 nebula-mgmt host create \
   --server https://mgmt.example.com:8080 \
-  --api-key "$API_KEY" \
+  --api-key-file "$API_KEY_FILE" \
   --network "$NETWORK_ID" \
   --name web-1 \
   --ip 192.168.100.10
@@ -785,7 +785,7 @@ Open `/ui/cas/import`, or run:
 ```sh
 nebula-mgmt ca import \
   --server https://mgmt.example.com:8080 \
-  --api-key "$API_KEY" \
+  --api-key-file "$API_KEY_FILE" \
   --name production-existing \
   --cert-file /secure/ca.crt \
   --key-file /secure/ca.key

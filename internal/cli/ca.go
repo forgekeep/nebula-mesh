@@ -93,7 +93,7 @@ func CAImport(serverURL, apiKey, name, certFile, keyFile, passphraseFile string)
 		return err
 	}
 	if apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+		return fmt.Errorf("operator API key is required")
 	}
 	if strings.TrimSpace(name) == "" || certFile == "" || keyFile == "" {
 		return fmt.Errorf("--name, --cert-file, and --key-file are required")
@@ -294,7 +294,7 @@ func CARotate(serverURL, apiKey, id string) error {
 		return err
 	}
 	if apiKey == "" {
-		return fmt.Errorf("--api-key is required")
+		return fmt.Errorf("operator API key is required")
 	}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, serverURL+"/api/v1/cas/"+id+"/rotate", http.NoBody)
 	if err != nil {

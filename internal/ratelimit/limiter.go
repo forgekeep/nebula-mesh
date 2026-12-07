@@ -114,45 +114,48 @@ func (l *Limiter) Allow(ip, group string) (allowed bool, retryAfter time.Duratio
 	return false, ceilDuration(delay)
 }
 
-// ClientIP returns the effective IP for the request. When the limiter
-// is configured to trust X-Forwarded-For, the rightmost address wins:
-// that entry was appended by the reverse proxy in front of this server,
-// while everything to its left arrived in the client's own header and
-// is attacker-controlled. Entries left of the rightmost are never
-// consulted — falling back leftward on a parse failure would let a
-// client choose its own rate-limit key with "spoofed, garbage". If the
-// rightmost entry does not parse, or trust_proxy_header is off,
-// RemoteAddr is used.
+// ClientIP returns the first untrusted address on the trusted end of
+// X-Forwarded-For, or the socket peer when no such address can be verified.
 func (l *Limiter) ClientIP(r *http.Request) string {
-	if l != nil && l.cfg.TrustProxyHeader && l.isTrustedProxy(r.RemoteAddr) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			last := strings.TrimSpace(parts[len(parts)-1])
-			if ip := net.ParseIP(last); ip != nil {
-				return ip.String()
-			}
-		}
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
+	if l == nil || !l.cfg.TrustProxyHeader {
+		return host
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	// Implicit loopback trust applies only to the directly connected proxy.
+	if !peer.IsLoopback() && !l.isConfiguredProxy(peer) {
+		return host
+	}
+	fields := r.Header.Values("X-Forwarded-For")
+	for i := len(fields) - 1; i >= 0; i-- {
+		field := fields[i]
+		for {
+			comma := strings.LastIndexByte(field, ',')
+			addr, err := netip.ParseAddr(strings.TrimSpace(field[comma+1:]))
+			if err != nil || addr.Zone() != "" {
+				return host
+			}
+			addr = addr.Unmap()
+			if !l.isConfiguredProxy(addr) {
+				return addr.String()
+			}
+			if comma < 0 {
+				break
+			}
+			field = field[:comma]
+		}
+	}
 	return host
 }
 
-func (l *Limiter) isTrustedProxy(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		return false
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	addr = addr.Unmap()
-	if addr.IsLoopback() {
-		return true
-	}
+func (l *Limiter) isConfiguredProxy(addr netip.Addr) bool {
 	for _, prefix := range l.cfg.TrustedProxyPrefixes {
 		if prefix.Contains(addr) {
 			return true

@@ -590,6 +590,20 @@ does not replace edge controls for active connections or handshake floods.
 `internal/cli/idle_connections_test.go` checks eviction, state transitions,
 and release of the underlying TLS socket.
 
+## SEC-AVAIL-002: derive rate-limit identity from trusted proxy hops
+
+Use the socket peer unless forwarded addresses are enabled and the peer is
+trusted. Walk `X-Forwarded-For` from right to left, skipping only configured
+proxy addresses and stopping at the first untrusted address. Implicit loopback
+trust applies only to the socket peer. A malformed trusted suffix or a chain
+with no client address falls back to the socket peer. Ignore everything left of
+the first untrusted address. The per-IP API budget rejects before downstream
+authentication and request handlers.
+
+`internal/ratelimit/limiter_test.go` checks the proxy trust boundary.
+`internal/api/rate_limit_test.go` checks refusal before downstream work and
+continued admission for a client with quota.
+
 ## SEC-PERSIST-001: atomic durable security state
 
 ### Rule

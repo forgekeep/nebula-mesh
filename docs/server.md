@@ -108,9 +108,11 @@ Three working snippets ship in the package at
 All three preserve `X-Forwarded-For` so the management server's per-IP
 rate limiter (issue #52) keys on the real client IP. Set
 `rate_limit.trust_proxy_header: true` in `server.yml` to opt into that.
-The bundled proxies connect from loopback, which is trusted automatically.
-If a container or cluster proxy connects from another address, list only
-the proxy network:
+The bundled proxies connect from loopback, which is trusted automatically
+as a direct peer. List any non-loopback direct proxy and every additional
+trusted proxy hop, including an earlier loopback hop, in `trusted_proxies`.
+Use the narrowest CIDRs for the proxies that set or append the address they
+observed:
 
 ```yaml
 rate_limit:
@@ -119,8 +121,11 @@ rate_limit:
     - "10.42.0.0/16"
 ```
 
-Do not add client networks to `trusted_proxies`. An untrusted direct peer
-cannot select the rate-limit key through `X-Forwarded-For`.
+Do not add client networks to `trusted_proxies`. The limiter uses the
+first untrusted address from the right in `X-Forwarded-For`. It uses the
+socket peer if the direct peer is untrusted, the trusted suffix is malformed,
+or the chain contains only trusted proxies. Clients behind the same NAT still
+share a per-IP quota; apply aggregate traffic limits at the edge if needed.
 
 ## Upgrade
 

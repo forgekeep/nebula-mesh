@@ -26,9 +26,10 @@ The agent endpoints (`/api/v1/enroll`, `/api/v1/agent/updates`) carry
 their own bearer / token authentication — do **not** stack HTTP basic
 auth in the proxy on top of them.
 
-If the proxy connects from a non-loopback address, add that proxy's CIDR
-to `rate_limit.trusted_proxies`. Do not add client networks: only trusted
-direct peers may supply the rate-limit identity through `X-Forwarded-For`.
+Add non-loopback direct proxies and any earlier trusted forwarding hops to
+`rate_limit.trusted_proxies`. Use only proxy CIDRs, never client networks.
+For a multi-hop deployment, each trusted proxy must set or append the
+address it actually observed; see [server setup](../../docs/server.md).
 
 ## Caddy admin socket
 

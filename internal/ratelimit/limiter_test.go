@@ -174,6 +174,39 @@ func TestClientIP_ConfiguredProxyUsesForwardedHeader(t *testing.T) {
 	}
 }
 
+func TestClientIP_SEC_AVAIL_002_TrustedProxyChain(t *testing.T) {
+	l := New(Config{
+		Enabled:              true,
+		TrustProxyHeader:     true,
+		TrustedProxyPrefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32")},
+	})
+	for _, tc := range []struct {
+		name   string
+		fields []string
+		want   string
+	}{
+		{"configured hop", []string{"203.0.113.4, 192.0.2.10"}, "203.0.113.4"},
+		{"split fields", []string{"2001:db8::4", "::ffff:192.0.2.10"}, "2001:db8::4"},
+		{"stop at unconfigured hop", []string{"203.0.113.4, 198.51.100.5, 192.0.2.10"}, "198.51.100.5"},
+		{"implicit loopback trust is direct only", []string{"203.0.113.4, 127.0.0.2"}, "127.0.0.2"},
+		{"all hops trusted", []string{"192.0.2.10"}, "127.0.0.1"},
+		{"malformed trusted suffix", []string{"203.0.113.4, invalid, 192.0.2.10"}, "127.0.0.1"},
+		{"empty terminal field", []string{"203.0.113.4", ""}, "127.0.0.1"},
+		{"scoped IPv6 is not a forwarded address", []string{"fe80::1%eth0, 192.0.2.10"}, "127.0.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.RemoteAddr = "127.0.0.1:5555"
+			for _, field := range tc.fields {
+				r.Header.Add("X-Forwarded-For", field)
+			}
+			if got := l.ClientIP(r); got != tc.want {
+				t.Errorf("ClientIP = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestClientIP_IPv6(t *testing.T) {
 	l := New(Config{Enabled: true, Groups: map[string]GroupConfig{"auth": {Rate: 5, Burst: 10}}})
 

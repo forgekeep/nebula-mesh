@@ -261,8 +261,8 @@ type PasswordConfig struct {
 // RateLimitConfig drives the rate-limit middleware. Enabled defaults to
 // true; turn it off in trusted-network deployments by setting
 // `rate_limit: { enabled: false }`. Set `trust_proxy_header: true` when
-// running behind a reverse proxy that adds X-Forwarded-For. Loopback is
-// trusted automatically; list every non-loopback proxy in `trusted_proxies`.
+// running behind a reverse proxy that adds X-Forwarded-For. A direct loopback
+// peer is trusted automatically; list other trusted hops in `trusted_proxies`.
 type RateLimitConfig struct {
 	// Enabled is a pointer so an absent YAML block defaults to "true"
 	// (issue #52 requires on-by-default) while still allowing a

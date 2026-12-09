@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: go vet
@@ -81,7 +81,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: test (race)
@@ -118,7 +118,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       # nebula_reload_command's Windows half — the cmd.exe command line and the

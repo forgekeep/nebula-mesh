@@ -210,7 +210,9 @@ host's X25519 identity or its next Ed25519 signing key.
 - `internal/agent/poller_rekey_test.go` covers successful decryption, wrong-key
   rejection, ambiguous credentials, and legacy-server compatibility.
 - `internal/rekeytoken/token_test.go` covers round trip, wrong keys, tampering,
-  and malformed input.
+  and malformed input. `TestSeal_SEC_REKEY_001_RejectsLowOrderPublicKey` verifies
+  that sealing to a low-order X25519 public key returns an error and no
+  ciphertext.
 - `tests/integration/e2e_edit_host_test.go`:
   `TestE2E_RenameHost_TriggersRekey` exercises encrypted token delivery and
   decryption through the live HTTP handler.

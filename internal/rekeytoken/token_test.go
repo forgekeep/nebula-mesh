@@ -75,3 +75,11 @@ func TestSealOpenRejectInvalidInput(t *testing.T) {
 		t.Fatal("Open accepted malformed encoding")
 	}
 }
+
+func TestSeal_SEC_REKEY_001_RejectsLowOrderPublicKey(t *testing.T) {
+	publicKey := make([]byte, curve25519.PointSize)
+	sealed, err := Seal(publicKey, "nme_test-token")
+	if err == nil || sealed != "" {
+		t.Fatal("Seal must reject a low-order public key without returning ciphertext")
+	}
+}

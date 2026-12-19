@@ -419,6 +419,7 @@ func (s *Server) handleGetBlocklist(w http.ResponseWriter, r *http.Request) {
 }
 
 type regenerateEnrollmentTokenResponse struct {
+	Notice    string    `json:"notice"`
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -617,6 +618,7 @@ func (s *Server) mintEnrollmentTokenForHost(w http.ResponseWriter, r *http.Reque
 	s.recordAuditAction(r.Context(), auditHostReenrollRequested, host.ID, details)
 
 	writeJSON(w, http.StatusCreated, regenerateEnrollmentTokenResponse{
+		Notice:    "Automatic key rotation pauses while this token is valid and unused. This replaces any outstanding rekey token.",
 		Token:     tokenStr,
 		ExpiresAt: expiresAt,
 	})

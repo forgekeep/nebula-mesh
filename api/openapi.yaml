@@ -479,6 +479,30 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
 
+  /api/v1/hosts/{id}/reenroll:
+    post:
+      operationId: reenrollHost
+      summary: Replace the host's unused tokens with a manual enrollment token.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "201":
+          $ref: "#/components/responses/ManualEnrollmentToken"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /api/v1/hosts/{id}/enrollment-token:
+    post:
+      operationId: regenerateEnrollmentToken
+      summary: Replace the host's unused tokens with a manual enrollment token.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "201":
+          $ref: "#/components/responses/ManualEnrollmentToken"
+        default:
+          $ref: "#/components/responses/Error"
+
   /api/v1/blocklist:
     get:
       operationId: getBlocklist
@@ -877,6 +901,19 @@ components:
       description: Operator API key as a bearer token.
 
   responses:
+    ManualEnrollmentToken:
+      description: A single-use token that takes precedence over automatic rekey until used or expired.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token, expires_at, notice]
+            properties:
+              token: { type: string }
+              expires_at: { type: string, format: date-time }
+              notice:
+                type: string
+                description: Explains the effect on outstanding and future automatic rekey offers.
     Error:
       description: Error envelope.
       content:

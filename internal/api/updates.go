@@ -219,6 +219,7 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 				return
 			default:
 				s.metrics.recordRenewal(resultOK)
+				host.CertFingerprint = signed.fp // A rekey in this poll must match the newly committed certificate.
 				certStr := string(signed.certPEM)
 				resp.CertificatePEM = &certStr
 				needsCABundle = true
@@ -294,9 +295,8 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 	//
 	// Re-offering means minting a fresh token each poll while the rekey is
 	// outstanding; only the token hash is stored, so the previous one cannot
-	// be re-sent. CreateTokenForHost deletes the host's other unused tokens,
-	// so at most one is ever live. The agent stops polling while it
-	// re-enrolls, so it cannot invalidate the token it is currently using.
+	// be re-sent. A live manual recovery token takes priority: defer the
+	// offer without clearing pending_rekey or suppressing other updates.
 	if host.PendingRekey {
 		tokenStr, tokenErr := bootstraptoken.Generate(bootstraptoken.PurposeEnrollment)
 		if tokenErr != nil {
@@ -305,9 +305,9 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 			s.logger.Error("seal rekey token", "host", host.ID, "error", sealErr)
 		} else {
 			expiresAt := now.Add(s.tokenTTLFor(r.Context(), host.NetworkID))
-			if err := s.store.CreateTokenForHost(r.Context(), host.ID, tokenStr, expiresAt); err != nil {
+			if issued, err := s.store.CreateRekeyTokenIfPending(r.Context(), host, tokenStr, expiresAt); err != nil {
 				s.logger.Error("mint rekey token", "host", host.ID, "error", err)
-			} else {
+			} else if issued {
 				resp.RekeyRequired = true
 				resp.EnrollmentTokenEncrypted = sealed
 			}

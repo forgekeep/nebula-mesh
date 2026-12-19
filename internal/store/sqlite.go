@@ -253,6 +253,7 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 		"034_operator_second_factor_attempts.up.sql",
 		"035_restrict_legacy_private_webhooks.up.sql",
 		"036_redeliver_rotation_config.up.sql",
+		"037_automatic_rekey.up.sql",
 	}
 
 	conn, err := s.db.Conn(ctx)
@@ -2208,8 +2209,8 @@ func (s *SQLiteStore) CreateToken(ctx context.Context, t *models.EnrollmentToken
 }
 
 // CreateTokenForHost atomically invalidates any active enrollment tokens for
-// the host and writes a fresh single-use one. Used by the regenerate-token,
-// reenroll, and rekey flows (ADR 0004) where the host row must be preserved.
+// the host and writes a fresh single-use one. Used by the regenerate-token
+// and reenroll flows (ADR 0004) where the host row must be preserved.
 // The `token` argument is the raw value handed back to the caller; the store
 // only ever persists its keyed verifier (SEC-CREDENTIAL-001).
 func (s *SQLiteStore) CreateTokenForHost(ctx context.Context, hostID, token string, expiresAt time.Time) error {
@@ -2223,7 +2224,7 @@ func (s *SQLiteStore) CreateTokenForHost(ctx context.Context, hostID, token stri
 		}
 	}()
 
-	if err := s.replaceEnrollmentTokenInTx(ctx, tx, hostID, token, expiresAt); err != nil {
+	if err := s.replaceEnrollmentTokenInTx(ctx, tx, hostID, token, expiresAt, false); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -2232,7 +2233,39 @@ func (s *SQLiteStore) CreateTokenForHost(ctx context.Context, hostID, token stri
 	return nil
 }
 
-func (s *SQLiteStore) replaceEnrollmentTokenInTx(ctx context.Context, tx *sql.Tx, hostID, token string, expiresAt time.Time) error {
+// CreateRekeyTokenIfPending lets a poll supersede another poll, never a live
+// operator token. Check the certificate again in case recovery already finished.
+func (s *SQLiteStore) CreateRekeyTokenIfPending(ctx context.Context, host *models.Host, token string, expiresAt time.Time) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var manualExpiry sql.NullTime
+	err = tx.QueryRowContext(ctx, `SELECT t.expires_at FROM hosts h
+		LEFT JOIN enrollment_tokens t ON t.host_id = h.id AND t.used = 0 AND t.automatic_rekey = 0
+		WHERE h.id = ? AND h.pending_rekey = 1 AND h.status = ? AND h.cert_fingerprint = ?`,
+		host.ID, models.HostStatusEnrolled, host.CertFingerprint).Scan(&manualExpiry)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check pending rekey: %w", err)
+	}
+	if manualExpiry.Valid && !time.Now().After(manualExpiry.Time) {
+		return false, nil
+	}
+	if err := s.replaceEnrollmentTokenInTx(ctx, tx, host.ID, token, expiresAt, true); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *SQLiteStore) replaceEnrollmentTokenInTx(ctx context.Context, tx *sql.Tx, hostID, token string, expiresAt time.Time, automatic bool) error {
 	tokenHash, err := s.credentialDigest(credentialhash.PurposeEnrollmentToken, token)
 	if err != nil {
 		return err
@@ -2243,8 +2276,8 @@ func (s *SQLiteStore) replaceEnrollmentTokenInTx(ctx context.Context, tx *sql.Tx
 	now := time.Now()
 	id := fmt.Sprintf("etok_%d", now.UnixNano())
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO enrollment_tokens (id, host_id, token_hash, used, expires_at, created_at) VALUES (?, ?, ?, 0, ?, ?)`,
-		id, hostID, tokenHash, expiresAt, now,
+		`INSERT INTO enrollment_tokens (id, host_id, token_hash, used, expires_at, created_at, automatic_rekey) VALUES (?, ?, ?, 0, ?, ?, ?)`,
+		id, hostID, tokenHash, expiresAt, now, automatic,
 	); err != nil {
 		return fmt.Errorf("insert token: %w", err)
 	}

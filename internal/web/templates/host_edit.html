@@ -1,10 +1,5 @@
 {{define "title"}}Edit {{.Host.Name}} — Nebula Mesh{{end}}
 
-{{define "ip-actions"}}
-    <span class="ip-suggestion" hidden><button type="button" class="btn btn-sm" data-action="suggest-ip" style="white-space: nowrap;">Find free IP</button></span>
-    <button type="button" data-action="remove" aria-label="Remove IP" class="btn btn-sm">×</button>
-{{end}}
-
 {{define "content"}}
 <div class="header-actions">
     <h1>Edit {{.Host.Name}}</h1>
@@ -55,7 +50,7 @@
             </div>
             <div id="ip-feedback" role="status" style="color: var(--danger);"></div>
             <button type="button" data-action="add-ip" style="margin-top: 8px;" class="btn btn-secondary">+ Add IP</button>
-            <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">⚠ Changing overlay addresses triggers cert rotation (agent will re-enroll on next poll).</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">⚠ Changing overlay addresses schedules certificate rotation. An unused manual token pauses automatic re-enrollment until it expires.</div>
         </div>
         <div class="form-group">
             <label>Role</label>
@@ -73,7 +68,7 @@
         <div class="form-group">
             <label>Unsafe networks (comma-separated)</label>
             <input type="text" name="unsafe_networks" class="form-control" placeholder="192.168.1.0/24" value="{{.Form.UnsafeNetworks}}">
-            <small class="form-text">Prefixes outside the overlay that this host is allowed to route for, signed into its certificate. Changing this makes the agent re-enrol on its next poll to pick up a new certificate. Required on the gateway named as <code>via</code> by another host's unsafe route.</small>
+            <small class="form-text">Prefixes outside the overlay that this host is allowed to route for, signed into its certificate. Changing this schedules a new certificate. Required on the gateway named as <code>via</code> by another host's unsafe route.</small>
         </div>
         <div class="form-group">
             <label>Public IP (for lighthouse/relay)</label>
@@ -173,73 +168,5 @@
     </form>
 </div>
 
-<script>
-(function() {
-    const rows = document.getElementById("nebula-ip-rows");
-    const feedback = document.getElementById("ip-feedback");
-    let pending;
-
-    function refresh() {
-        if (pending) pending.abort();
-        feedback.textContent = "";
-        for (const row of rows.children) {
-            row.querySelector(".ip-suggestion").hidden = !!row.querySelector("input").value.trim();
-        }
-    }
-
-    rows.addEventListener("input", refresh);
-    document.querySelector('[data-action="add-ip"]').addEventListener("click", function() {
-        const row = rows.lastElementChild.cloneNode(true);
-        row.dataset.rowId = Number(row.dataset.rowId) + 1;
-        const select = row.querySelector("select");
-        if (select) select.name = "parent_cidr_" + row.dataset.rowId;
-        const input = row.querySelector("input");
-        input.value = "";
-        row.querySelector(".error-inline")?.remove();
-        rows.appendChild(row);
-        refresh();
-        input.focus();
-    });
-
-    rows.addEventListener("click", async function(event) {
-        const button = event.target.closest("button");
-        if (!button) return;
-        const row = button.closest(".ip-row");
-        if (button.dataset.action === "remove") {
-            if (rows.children.length > 1) row.remove();
-            refresh();
-            return;
-        }
-
-        const input = row.querySelector("input");
-        if (input.value.trim()) return;
-        refresh();
-        const request = pending = new AbortController();
-        const url = new URL("available-ip", input.form.action);
-        const select = row.querySelector("select");
-        if (select) url.searchParams.set("cidr", select.value);
-        for (const field of rows.querySelectorAll("input")) {
-            const ip = field.value.trim();
-            if (/^[a-fA-F0-9:.]+$/.test(ip)) url.searchParams.append("exclude", ip);
-        }
-        try {
-            const response = await fetch(url, {signal: request.signal, redirect: "error"});
-            if (!response.ok) throw new Error();
-            const ip = response.status === 204 ? null : await response.json();
-            if (request.signal.aborted || input.value.trim()) return;
-            if (!ip) {
-                feedback.textContent = "No free IP addresses in this range.";
-                return;
-            }
-            input.value = ip;
-            row.querySelector(".error-inline")?.remove();
-            refresh();
-            input.focus();
-        } catch {
-            if (!request.signal.aborted) feedback.textContent = "Could not find a free IP. Try again.";
-        }
-    });
-    refresh();
-})();
-</script>
+{{template "ip-script"}}
 {{end}}

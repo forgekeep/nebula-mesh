@@ -144,7 +144,7 @@ func (s *SQLiteStore) CreateReenrollmentTokenForOperator(ctx context.Context, op
 	if now := time.Now(); now.Before(notBefore) || now.After(notAfter) {
 		return ErrIssuanceNotAllowed
 	}
-	if err := s.replaceEnrollmentTokenInTx(ctx, tx, host.ID, token, expiresAt); err != nil {
+	if err := s.replaceEnrollmentTokenInTx(ctx, tx, host.ID, token, expiresAt, false); err != nil {
 		return err
 	}
 	if err := addAuditEntry(ctx, tx, actor, "host.reenroll.requested", host.ID, "reenroll: "+host.Name); err != nil {

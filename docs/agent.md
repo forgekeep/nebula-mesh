@@ -1062,6 +1062,11 @@ expires — whichever happens first.
 | `POST /api/v1/hosts/{id}/rotate-cert?new_key=false` | Re-signs the existing public key immediately. Returns the new cert + CA in the response body. Audit: `host.rotate-cert.requested` with `details=new_key=false`. |
 | `POST /api/v1/hosts/{id}/rotate-cert?new_key=true` | Sets `pending_rekey` on the host row. The next poll response carries `rekey_required: true` plus `enrollment_token_encrypted`, a single-use token sealed to the current Nebula public key. The agent opens it with `host.key`, regenerates both keypairs and re-enrolls. A second concurrent call answers `409`. Audit: `host.rotate-cert.requested` with `details=new_key=true`. |
 
+An operator-issued token supersedes any automatic offer. Until that manual
+token is used or expires, polls omit the rekey offer even if `pending_rekey`
+is set. If the token expires, automatic offers resume on the next poll.
+See [manual recovery](server.md#re-enrolling-an-agent).
+
 `enrollment_token.ttl` is configurable: a per-network override sits in
 `network_config["enrollment_token_ttl"]`; the server-wide default lives in
 `enrollment_token_ttl` in `server.yml` (default `24h`).

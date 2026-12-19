@@ -149,6 +149,7 @@ type Store interface {
 	CreateHostAndToken(ctx context.Context, h *models.Host, t *models.EnrollmentToken, rawToken string) error
 	CreateToken(ctx context.Context, t *models.EnrollmentToken, rawToken string) error
 	CreateTokenForHost(ctx context.Context, hostID, token string, expiresAt time.Time) error
+	CreateRekeyTokenIfPending(ctx context.Context, host *models.Host, token string, expiresAt time.Time) (bool, error)
 	CreateReenrollmentTokenForOperator(ctx context.Context, operatorID string, expected *models.Host, token string, expiresAt time.Time) error
 	ConsumeToken(ctx context.Context, token string) (*models.EnrollmentToken, error)
 	GetEnrollmentToken(ctx context.Context, token string) (*models.EnrollmentToken, error)

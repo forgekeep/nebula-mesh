@@ -11,7 +11,8 @@ import (
 	"github.com/forgekeep/nebula-mesh/internal/store"
 )
 
-// Suggestions do not reserve addresses. The edit handler rechecks them on save.
+// Suggestions do not reserve addresses. Host creation and the edit handler
+// recheck them on save, so a concurrent claim surfaces as a form conflict.
 func (w *Web) handleHostAvailableIP(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Cache-Control", "no-store")
 	host, ok := w.loadAccessibleHost(rw, r)
@@ -36,7 +37,36 @@ func (w *Web) handleHostAvailableIP(rw http.ResponseWriter, r *http.Request) {
 		}
 		filter.CAIDs = []string{host.CAID}
 	}
+	w.serveAvailableIP(rw, r, network, filter)
+}
 
+// handleNewHostAvailableIP serves the New Host form, which has no host ID.
+// Authorization mirrors host creation: admins may use any network and other
+// operators need a network backed by a CA they own. SEC-TENANT-001.
+func (w *Web) handleNewHostAvailableIP(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Cache-Control", "no-store")
+	op := w.session.CurrentOperator(r)
+	if op == nil {
+		http.Error(rw, "Forbidden", http.StatusForbidden)
+		return
+	}
+	networkID := strings.TrimSpace(r.URL.Query().Get("network_id"))
+	if networkID == "" {
+		http.Error(rw, "network_id is required", http.StatusBadRequest)
+		return
+	}
+	network, ok := w.loadAccessibleNetwork(rw, r, op, networkID)
+	if !ok {
+		return
+	}
+	filter := store.HostFilter{NetworkID: network.ID}
+	if op.Role != "admin" {
+		filter.CAIDs = []string{network.CAID}
+	}
+	w.serveAvailableIP(rw, r, network, filter)
+}
+
+func (w *Web) serveAvailableIP(rw http.ResponseWriter, r *http.Request, network *models.Network, filter store.HostFilter) {
 	query := r.URL.Query()
 	cidr := query.Get("cidr")
 	if cidr == "" && len(network.CIDRs) == 1 {

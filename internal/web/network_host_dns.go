@@ -93,12 +93,12 @@ func (w *Web) saveNetworkHostDNS(ctx context.Context, actor, networkID string, s
 	return nil
 }
 
-// loadAccessibleNetwork loads the network named by the {id} URL param and
+// loadAccessibleNetwork loads the requested network and
 // enforces that the session operator may change it: admins may act on any
 // network, a non-admin must own its CA (SEC-TENANT-001). On failure it writes
 // the response and returns ok=false.
-func (w *Web) loadAccessibleNetwork(rw http.ResponseWriter, r *http.Request, op *models.Operator) (*models.Network, bool) {
-	network, err := w.store.GetNetwork(r.Context(), chi.URLParam(r, "id"))
+func (w *Web) loadAccessibleNetwork(rw http.ResponseWriter, r *http.Request, op *models.Operator, id string) (*models.Network, bool) {
+	network, err := w.store.GetNetwork(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(rw, r)
 		return nil, false
@@ -136,7 +136,7 @@ func (w *Web) handleNetworkHostDNS(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/ui/login", http.StatusSeeOther)
 		return
 	}
-	network, ok := w.loadAccessibleNetwork(rw, r, op)
+	network, ok := w.loadAccessibleNetwork(rw, r, op, chi.URLParam(r, "id"))
 	if !ok {
 		return
 	}

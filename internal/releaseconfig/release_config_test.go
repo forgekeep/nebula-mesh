@@ -103,6 +103,24 @@ func TestSystemdReadmeUsesLocalBinaryPaths(t *testing.T) {
 	}
 }
 
+func TestPrereleasesKeepStableImages(t *testing.T) {
+	var config struct {
+		Manifests []struct {
+			Name string `yaml:"name_template"`
+			Skip string `yaml:"skip_push"`
+		} `yaml:"docker_manifests"`
+	}
+	data := readFile(t, filepath.Join(repositoryRoot(t), ".goreleaser.yml"))
+	if err := yaml.Unmarshal([]byte(data), &config); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range config.Manifests {
+		if strings.HasSuffix(m.Name, ":latest") && m.Skip != "auto" {
+			t.Errorf("%s must skip prereleases", m.Name)
+		}
+	}
+}
+
 func TestReleaseChangelogGroups(t *testing.T) {
 	repoRoot := repositoryRoot(t)
 	releaseConfig := readFile(t, filepath.Join(repoRoot, ".goreleaser.yml"))

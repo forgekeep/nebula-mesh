@@ -261,6 +261,7 @@ docker_manifests:
       - "ghcr.io/forgekeep/nebula-mgmt:{{ .Version }}-amd64"
       - "ghcr.io/forgekeep/nebula-mgmt:{{ .Version }}-arm64"
   - name_template: "ghcr.io/forgekeep/nebula-mgmt:latest"
+    skip_push: auto
     image_templates:
       - "ghcr.io/forgekeep/nebula-mgmt:{{ .Version }}-amd64"
       - "ghcr.io/forgekeep/nebula-mgmt:{{ .Version }}-arm64"
@@ -269,6 +270,7 @@ docker_manifests:
       - "ghcr.io/forgekeep/nebula-agent:{{ .Version }}-amd64"
       - "ghcr.io/forgekeep/nebula-agent:{{ .Version }}-arm64"
   - name_template: "ghcr.io/forgekeep/nebula-agent:latest"
+    skip_push: auto
     image_templates:
       - "ghcr.io/forgekeep/nebula-agent:{{ .Version }}-amd64"
       - "ghcr.io/forgekeep/nebula-agent:{{ .Version }}-arm64"

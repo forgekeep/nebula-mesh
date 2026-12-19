@@ -31,6 +31,8 @@ broaden it.
 ### Current enforcement
 
 - API and Web handlers use actor-aware CA, Network, and Host authorization.
+  New Host IP suggestions require the same network access as creation; the
+  requested prefix must belong to that network (`internal/web/host_available_ip_test.go`).
 - Both operator-facing CA delete routes authorize the current active owner or
   admin in the transaction that checks references and deletes the CA.
 - Both operator-facing host detail, block, delete, unblock, and both operator
@@ -207,6 +209,9 @@ host's X25519 identity or its next Ed25519 signing key.
 
 ### Current enforcement
 
+- `CreateRekeyTokenIfPending` rechecks pending status and certificate identity
+  in the replacement transaction. Polls may replace automatic offers, not
+  unexpired manual tokens. Manual recovery supersedes either kind of token.
 - `internal/api/updates.go` seals pending-rekey tokens to the current host
   certificate and never emits the plaintext rekey token.
 - `internal/rekeytoken` provides the purpose-separated NaCl anonymous-box
@@ -216,6 +221,8 @@ host's X25519 identity or its next Ed25519 signing key.
 
 ### Test anchors
 
+- `internal/api/rekey_manual_test.go`: both issuance orders, repeated polls,
+  manual redemption, retry after expiry and stale polls after enrollment.
 - `internal/api/rekey_lifecycle_test.go`:
   `TestRekey_SEC_REKEY_001_PollSignerCannotRedeemEncryptedToken` rejects
   ciphertext-as-token and wrong-key redemption without changing host state.

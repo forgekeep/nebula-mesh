@@ -25,6 +25,7 @@ func TestHostReenroll(t *testing.T) {
 	host.Kind, host.Status = models.HostKindAgent, models.HostStatusEnrolled
 	host.NebulaIPs, host.Groups = []string{"10.0.0.8"}, []string{"web"}
 	require.NoError(t, s.UpdateHost(ctx, host))
+	require.NoError(t, s.SetPendingRekey(ctx, id))
 	require.NoError(t, s.SetNetworkConfig(ctx, host.NetworkID, "enrollment_token_ttl", "30s"))
 	require.NoError(t, s.CreateTokenForHost(ctx, id, "old", time.Now().Add(time.Hour)))
 	before, err := s.GetHost(ctx, id)
@@ -57,6 +58,10 @@ func TestHostReenroll(t *testing.T) {
 	require.False(t, strings.Contains(request(http.MethodGet, path, "").Body.String(), raw))
 	_, err = s.GetEnrollmentToken(ctx, "old")
 	require.ErrorIs(t, err, store.ErrNotFound)
+	issued, err := s.CreateRekeyTokenIfPending(ctx, before, "auto", time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.False(t, issued)
+	require.True(t, strings.Contains(instructions, "Automatic key rotation pauses"))
 	token, err := s.ConsumeToken(ctx, raw)
 	require.NoError(t, err)
 	require.Equal(t, id, token.HostID)

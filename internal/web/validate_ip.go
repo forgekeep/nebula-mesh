@@ -65,7 +65,7 @@ func validateHostIPForNetwork(ctx context.Context, s store.Store, networkID, ip,
 			continue
 		}
 		for _, hostIP := range h.NebulaIPs {
-			if hostIP == ip {
+			if assigned, err := netip.ParseAddr(hostIP); err == nil && assigned == addr {
 				return fmt.Errorf("nebula_ip %s is already assigned to host %q in this network", ip, h.Name)
 			}
 		}

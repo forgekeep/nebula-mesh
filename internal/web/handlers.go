@@ -1056,18 +1056,23 @@ func (w *Web) handleHostCreate(rw http.ResponseWriter, r *http.Request) {
 
 	// Mobile hosts don't use the agent enrollment flow — they get a
 	// self-contained YAML bundle on creation, so no enrollment token is needed.
+	// Another host can claim the name or address after form validation.
+	createError := func(err error, operation string) {
+		switch {
+		case errors.Is(err, store.ErrMeshImportInProgress):
+			http.Error(rw, "Mesh import collection is in progress for this network", http.StatusConflict)
+		case errors.Is(err, store.ErrDuplicateEntry):
+			w.renderHostNewError(rw, r, form, duplicateHostNameMsg(form.Name))
+		case errors.Is(err, store.ErrIPTaken):
+			w.renderHostNewError(rw, r, form, "An IP address is already assigned. Choose another address and try again.")
+		default:
+			w.logger.Error(operation, "error", err)
+			http.Error(rw, "Failed to create host", http.StatusInternalServerError)
+		}
+	}
 	if kind == models.HostKindMobile {
 		if err := w.store.CreateHost(r.Context(), host); err != nil {
-			if errors.Is(err, store.ErrMeshImportInProgress) {
-				http.Error(rw, "Mesh import collection is in progress for this network", http.StatusConflict)
-				return
-			}
-			if errors.Is(err, store.ErrDuplicateEntry) {
-				w.renderHostNewError(rw, r, form, duplicateHostNameMsg(form.Name))
-				return
-			}
-			w.logger.Error("create mobile host", "error", err)
-			http.Error(rw, "Failed to create host", http.StatusInternalServerError)
+			createError(err, "create mobile host")
 			return
 		}
 		w.renderMobileBundle(rw, r, host)
@@ -1087,21 +1092,7 @@ func (w *Web) handleHostCreate(rw http.ResponseWriter, r *http.Request) {
 		CreatedAt: now,
 	}
 	if err := w.store.CreateHostAndToken(r.Context(), host, token, rawToken); err != nil {
-		if errors.Is(err, store.ErrMeshImportInProgress) {
-			http.Error(rw, "Mesh import collection is in progress for this network", http.StatusConflict)
-			return
-		}
-		// A name already taken in this network is operator input, not a
-		// server fault: route it through the same inline-error path as
-		// every other field so the form comes back populated with the
-		// reason, instead of the bare 500 that left operators unable to
-		// tell a typo from an outage.
-		if errors.Is(err, store.ErrDuplicateEntry) {
-			w.renderHostNewError(rw, r, form, duplicateHostNameMsg(form.Name))
-			return
-		}
-		w.logger.Error("create host and token", "error", err)
-		http.Error(rw, "Failed to create host", http.StatusInternalServerError)
+		createError(err, "create host and token")
 		return
 	}
 

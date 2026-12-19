@@ -204,6 +204,16 @@ func TestContract_AdminEndpoints(t *testing.T) {
 	var ch createHostResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &ch)
 
+	for _, action := range []string{"reenroll", "enrollment-token"} {
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/hosts/"+ch.Host.ID+"/"+action, nil)
+		authRequest(req)
+		rec = serve(srv, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s: %d", action, rec.Code)
+		}
+		assertContract(t, v, req, rec)
+	}
+
 	// Get host, list hosts, blocklist, audit-log.
 	for _, path := range []string{
 		"/api/v1/hosts/" + ch.Host.ID,

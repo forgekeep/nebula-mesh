@@ -257,7 +257,7 @@ Response (201):
 
 `name`, `nebula_ips` and `groups` are all carried inside the host's Nebula
 certificate, so editing any of them schedules a re-issuance: the host row is
-flagged `pending_rekey`, the next poll answers `rekey_required: true` with a
+flagged `pending_rekey`. Unless a manual token is outstanding, the next poll answers `rekey_required: true` with a
 single-use enrollment token sealed to the current Nebula key, and the agent
 re-enrolls with a certificate that reflects the change. Other fields (`role`, `public_ip`, `listen_port`,
 `advanced`) only affect the rendered config and are picked up on the next poll
@@ -296,12 +296,31 @@ curl -X PATCH "https://mgmt.example.com:8080/api/v1/hosts/host_def456" \
 
 ## Hosts
 
+### Finding a free overlay address
+
+On **New Host**, select a network. In an empty address row, choose a subnet
+if there is more than one, then click **Find free IP** or type an address.
+The same button is available on **Edit**. Suggestions skip assigned addresses
+and other entries in this form. They are not reservations: if someone claims
+an address before you save, clear the field and request another suggestion.
+
 ### Re-enrolling an agent
 
 Open **Hosts**, select a pending or enrolled agent and choose **Re-enroll**
 beside **Delete**. Confirming replaces all unused enrollment tokens for that
 host. Copy the new token before leaving the page. It appears once, along with
 its expiration time in UTC.
+
+Manual recovery takes priority over automatic rotation. Both the Web action
+and the `reenroll` and `enrollment-token` API actions invalidate any outstanding
+rekey offer. Their responses explain the effect (the `notice` field in JSON).
+Polls still deliver other updates but do not replace the manual token. If it
+expires unused, the next poll retries any pending rotation. Issuing a token
+alone never clears `pending_rekey`.
+
+On upgrade, migration 037 treats existing unused tokens as manual because the
+old database did not record their origin. An interrupted automatic rotation
+may therefore wait until the old token expires before retrying.
 
 Follow the [agent enrollment steps](agent.md#enrollment) with the new token.
 Issuing the token preserves the host's addresses, groups and current certificate.

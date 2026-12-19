@@ -17,7 +17,7 @@
                     hx-post="/ui/hosts/{{.Host.ID}}/reenroll"
                     hx-target="#host-enrollment" hx-select="#host-enrollment" hx-swap="outerHTML"
                     hx-disabled-elt="this"
-                    hx-confirm="Issue a new enrollment token for {{.Host.Name}}? All unused tokens for this host will stop working."
+                    hx-confirm="Issue a new enrollment token for {{.Host.Name}}? All unused tokens for this host will stop working. Automatic key rotation pauses until the token is used or expires."
                     hx-on::response-error="document.getElementById('host-enrollment').textContent = 'Could not issue a token. Check the host status and your permissions.'">Re-enroll</button>
         </span>
         {{end}}
@@ -37,7 +37,7 @@
 <div class="flash flash-success" hx-history="false">
     Enrollment token (shown once):
     <div class="token-display">{{.Token}}</div>
-    {{with .TokenExpiresAt}}Run enrollment on the agent with this token before {{.Format "2006-01-02 15:04:05 UTC"}}.{{end}}
+    {{with .TokenExpiresAt}}Automatic key rotation pauses while this token is valid and unused. This replaces any outstanding rekey token. Run enrollment on the agent with this token before {{.Format "2006-01-02 15:04:05 UTC"}}.{{end}}
 </div>
 {{end}}
 </div>

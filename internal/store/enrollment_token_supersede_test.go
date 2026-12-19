@@ -5,8 +5,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/forgekeep/nebula-mesh/internal/models"
 )
+
+// SEC-PERSIST-001: an upgrade cannot infer who issued an existing token.
+func TestMigration037ProtectsOutstandingTokens(t *testing.T) {
+	s, _, _, _, h := seedHostOperatorScope(t)
+	ctx := t.Context()
+	expires := time.Now().Add(time.Hour)
+	require.NoError(t, s.SetPendingRekey(ctx, h.ID))
+	require.NoError(t, s.CreateTokenForHost(ctx, h.ID, "legacy", expires))
+	mustExec(t, s.db, `ALTER TABLE enrollment_tokens DROP COLUMN automatic_rekey`)
+	mustExec(t, s.db, `DELETE FROM schema_migrations WHERE name = '037_automatic_rekey.up.sql'`)
+	require.NoError(t, s.Migrate(ctx))
+	require.NoError(t, s.Migrate(ctx))
+	issued, err := s.CreateRekeyTokenIfPending(ctx, h, "poll", expires)
+	require.NoError(t, err)
+	require.False(t, issued)
+	_, err = s.ConsumeToken(ctx, "legacy")
+	require.NoError(t, err)
+	issued, err = s.CreateRekeyTokenIfPending(ctx, h, "retry", expires)
+	require.NoError(t, err)
+	require.True(t, issued)
+}
 
 // TestCreateTokenForHost_SupersedesPreviousUnused pins the property the rekey
 // re-offer depends on.

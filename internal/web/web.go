@@ -248,6 +248,10 @@ func New(s store.Store, logger *slog.Logger) (*Web, error) {
 
 	for _, page := range pages {
 		files := []string{"templates/layout.html", "templates/" + page}
+		// Host pages share the overlay-address action markup.
+		if page == "host_new.html" || page == "host_edit.html" {
+			files = append(files, "templates/host_ip_actions.html")
+		}
 		// dashboard.html references the "stats" partial via {{template "stats" .}}
 		if page == "dashboard.html" {
 			files = append(files, "templates/stats_partial.html")
@@ -350,6 +354,7 @@ func (w *Web) setupRoutes() {
 			r.Get("/ui/", w.handleDashboard)
 			r.Get("/ui/hosts", w.handleHosts)
 			r.Get("/ui/hosts/new", w.handleHostNew)
+			r.Get("/ui/hosts/available-ip", w.handleNewHostAvailableIP)
 			r.Post("/ui/hosts", w.handleHostCreate)
 			r.Get("/ui/hosts/{id}", w.handleHostDetail)
 			r.Get("/ui/hosts/{id}/edit", w.handleHostEdit)

@@ -1,0 +1,95 @@
+{{define "ip-actions"}}
+    <span class="ip-suggestion" hidden><button type="button" class="btn btn-sm" data-action="suggest-ip" style="white-space: nowrap;">Find free IP</button></span>
+    <button type="button" data-action="remove" aria-label="Remove IP" class="btn btn-sm">×</button>
+{{end}}
+
+{{define "ip-script"}}
+<script>
+(function() {
+    const rows = document.getElementById("nebula-ip-rows");
+    if (!rows) return;
+    const network = document.getElementById("network-select");
+    const feedback = document.getElementById("ip-feedback");
+    let pending;
+
+    function refresh() {
+        if (pending) pending.abort();
+        feedback.textContent = "";
+        for (const row of rows.children) {
+            row.querySelector(".ip-suggestion").hidden = (network && !network.value) || !!row.querySelector("input").value.trim();
+        }
+    }
+
+    function updateNetwork() {
+        const cidrs = network.selectedOptions[0]?.dataset.cidrs?.split(";").filter(Boolean) || [];
+        for (const select of rows.querySelectorAll("select")) {
+            select.replaceChildren(...cidrs.map(cidr => new Option(cidr, cidr)));
+            select.style.display = cidrs.length > 1 ? "block" : "none";
+        }
+        document.getElementById("cidr-hint").textContent = cidrs.length
+            ? "Pick an address inside " + cidrs.join(", ") : "";
+        refresh();
+    }
+
+    if (network) network.addEventListener("change", updateNetwork);
+    rows.addEventListener("input", refresh);
+    rows.addEventListener("change", function(event) {
+        if (event.target.matches("select[name^='parent_cidr_']")) refresh();
+    });
+    document.querySelector('[data-action="add-ip"]').addEventListener("click", function() {
+        const row = rows.lastElementChild.cloneNode(true);
+        row.dataset.rowId = Number(row.dataset.rowId) + 1;
+        const select = row.querySelector("select");
+        if (select) select.name = "parent_cidr_" + row.dataset.rowId;
+        const input = row.querySelector("input");
+        input.value = "";
+        row.querySelector(".error-inline")?.remove();
+        rows.appendChild(row);
+        refresh();
+        input.focus();
+    });
+
+    rows.addEventListener("click", async function(event) {
+        const button = event.target.closest("button");
+        if (!button) return;
+        const row = button.closest(".ip-row");
+        if (button.dataset.action === "remove") {
+            if (rows.children.length > 1) row.remove();
+            refresh();
+            return;
+        }
+
+        const input = row.querySelector("input");
+        if (input.value.trim() || (network && !network.value)) return;
+        refresh();
+        const request = pending = new AbortController();
+        const url = new URL("available-ip", input.form.action + (network ? "/" : ""));
+        if (network) url.searchParams.set("network_id", network.value);
+        const select = row.querySelector("select");
+        if (select && select.value) url.searchParams.set("cidr", select.value);
+        for (const field of rows.querySelectorAll("input")) {
+            const ip = field.value.trim();
+            if (/^[a-fA-F0-9:.]+$/.test(ip)) url.searchParams.append("exclude", ip);
+        }
+        try {
+            const response = await fetch(url, {signal: request.signal, redirect: "error"});
+            if (!response.ok) throw new Error();
+            const ip = response.status === 204 ? null : await response.json();
+            if (request.signal.aborted || pending !== request || input.value.trim()) return;
+            if (!ip) {
+                feedback.textContent = "No free IP addresses in this range.";
+                return;
+            }
+            input.value = ip;
+            row.querySelector(".error-inline")?.remove();
+            refresh();
+            input.focus();
+        } catch {
+            if (!request.signal.aborted && pending === request) feedback.textContent = "Could not find a free IP. Try again.";
+        }
+    });
+    if (network) updateNetwork();
+    else refresh();
+})();
+</script>
+{{end}}

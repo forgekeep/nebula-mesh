@@ -296,6 +296,18 @@ curl -X PATCH "https://mgmt.example.com:8080/api/v1/hosts/host_def456" \
 
 ## Hosts
 
+### Re-enrolling an agent
+
+Open **Hosts**, select a pending or enrolled agent and choose **Re-enroll**
+beside **Delete**. Confirming replaces all unused enrollment tokens for that
+host. Copy the new token before leaving the page. It appears once, along with
+its expiration time in UTC.
+
+Follow the [agent enrollment steps](agent.md#enrollment) with the new token.
+Issuing the token preserves the host's addresses, groups and current certificate.
+The certificate is replaced when the agent completes enrollment. Blocked hosts
+must be unblocked first. Mobile devices use the bundle action below.
+
 ### Mobile hosts (iOS / Android)
 
 The [Mobile Nebula](https://apps.apple.com/app/mobile-nebula/id1509587936)

@@ -1,5 +1,10 @@
 {{define "title"}}Edit {{.Host.Name}} — Nebula Mesh{{end}}
 
+{{define "ip-actions"}}
+    <span class="ip-suggestion" hidden><button type="button" class="btn btn-sm" data-action="suggest-ip" style="white-space: nowrap;">Find free IP</button></span>
+    <button type="button" data-action="remove" aria-label="Remove IP" class="btn btn-sm">×</button>
+{{end}}
+
 {{define "content"}}
 <div class="header-actions">
     <h1>Edit {{.Host.Name}}</h1>
@@ -22,32 +27,33 @@
             <label>Name</label>
             <input type="text" name="name" class="form-control" placeholder="web-1" value="{{.Form.Name}}" required>
         </div>
-        <div class="form-group">
+        <div class="form-group" id="host-edit-ips">
             <label>Overlay Addresses</label>
             <div id="nebula-ip-rows" data-rows>
                 {{- range $i, $ip := .Form.NebulaIPs }}
-                <div class="ip-row" data-row-id="{{ $i }}" style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px;">
+                <div class="ip-row" data-row-id="{{ $i }}">
                     {{- if and $.Network (gt (len $.Network.CIDRs) 1) }}
-                    <select name="parent_cidr_{{ $i }}" class="form-control" style="flex: 0 0 auto;">
+                    <select name="parent_cidr_{{ $i }}" class="form-control">
                         {{- range $.Network.CIDRs }}<option value="{{ . }}">{{ . }}</option>{{- end }}
                     </select>
                     {{- end }}
                     <input type="text" name="nebula_ips" value="{{ $ip }}" required class="form-control" placeholder="overlay address" />
                     {{- with index $.Form.NebulaIPErrors $i }}<div class="error-inline" style="color: var(--danger); font-size: 13px;">{{ . }}</div>{{- end }}
-                    <button type="button" data-action="remove" aria-label="Remove IP" style="background: transparent; border: 1px solid var(--border); padding: 4px 10px; cursor: pointer;">×</button>
+                    {{template "ip-actions"}}
                 </div>
                 {{- else }}
-                <div class="ip-row" data-row-id="0" style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px;">
+                <div class="ip-row" data-row-id="0">
                     {{- if and $.Network (gt (len $.Network.CIDRs) 1) }}
-                    <select name="parent_cidr_0" class="form-control" style="flex: 0 0 auto;">
+                    <select name="parent_cidr_0" class="form-control">
                         {{- range $.Network.CIDRs }}<option value="{{ . }}">{{ . }}</option>{{- end }}
                     </select>
                     {{- end }}
                     <input type="text" name="nebula_ips" required class="form-control" placeholder="overlay address" />
-                    <button type="button" data-action="remove" aria-label="Remove IP" style="background: transparent; border: 1px solid var(--border); padding: 4px 10px; cursor: pointer;">×</button>
+                    {{template "ip-actions"}}
                 </div>
                 {{- end }}
             </div>
+            <div id="ip-feedback" role="status" style="color: var(--danger);"></div>
             <button type="button" data-action="add-ip" style="margin-top: 8px;" class="btn btn-secondary">+ Add IP</button>
             <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">⚠ Changing overlay addresses triggers cert rotation (agent will re-enroll on next poll).</div>
         </div>
@@ -169,48 +175,71 @@
 
 <script>
 (function() {
-    // Setup add/remove row handlers (same as host_new.html)
-    document.addEventListener("click", function(e) {
-        var addBtn = e.target.closest('[data-action^="add-"]');
-        if (addBtn) {
-            var action = addBtn.dataset.action;
-            var containerID = action === "add-cidr" ? "cidr-rows" : "nebula-ip-rows";
-            var container = document.getElementById(containerID);
-            if (!container) return;
+    const rows = document.getElementById("nebula-ip-rows");
+    const feedback = document.getElementById("ip-feedback");
+    let pending;
 
-            var lastRow = container.lastElementChild;
-            var newRow = lastRow.cloneNode(true);
+    function refresh() {
+        if (pending) pending.abort();
+        feedback.textContent = "";
+        for (const row of rows.children) {
+            row.querySelector(".ip-suggestion").hidden = !!row.querySelector("input").value.trim();
+        }
+    }
 
-            // Clear input values and error messages
-            newRow.querySelectorAll("input[type='text']").forEach(function(i) { i.value = ""; });
-            var err = newRow.querySelector(".error-inline");
-            if (err) err.remove();
+    rows.addEventListener("input", refresh);
+    document.querySelector('[data-action="add-ip"]').addEventListener("click", function() {
+        const row = rows.lastElementChild.cloneNode(true);
+        row.dataset.rowId = Number(row.dataset.rowId) + 1;
+        const select = row.querySelector("select");
+        if (select) select.name = "parent_cidr_" + row.dataset.rowId;
+        const input = row.querySelector("input");
+        input.value = "";
+        row.querySelector(".error-inline")?.remove();
+        rows.appendChild(row);
+        refresh();
+        input.focus();
+    });
 
-            // Update row ID for new row
-            var rowId = parseInt(lastRow.getAttribute("data-row-id")) + 1;
-            newRow.setAttribute("data-row-id", rowId);
-
-            // Update input names to match new row index
-            newRow.querySelectorAll("input, select").forEach(function(el) {
-                var name = el.getAttribute("name");
-                if (name && name.includes("_")) {
-                    var prefix = name.split("_").slice(0, -1).join("_");
-                    el.setAttribute("name", prefix + "_" + rowId);
-                }
-            });
-
-            container.appendChild(newRow);
+    rows.addEventListener("click", async function(event) {
+        const button = event.target.closest("button");
+        if (!button) return;
+        const row = button.closest(".ip-row");
+        if (button.dataset.action === "remove") {
+            if (rows.children.length > 1) row.remove();
+            refresh();
             return;
         }
 
-        var removeBtn = e.target.closest("[data-action='remove']");
-        if (removeBtn) {
-            var row = removeBtn.closest(".cidr-row, .ip-row");
-            if (!row) return;
-            var container = row.parentElement;
-            if (container.children.length > 1) row.remove();
+        const input = row.querySelector("input");
+        if (input.value.trim()) return;
+        refresh();
+        const request = pending = new AbortController();
+        const url = new URL("available-ip", input.form.action);
+        const select = row.querySelector("select");
+        if (select) url.searchParams.set("cidr", select.value);
+        for (const field of rows.querySelectorAll("input")) {
+            const ip = field.value.trim();
+            if (/^[a-fA-F0-9:.]+$/.test(ip)) url.searchParams.append("exclude", ip);
+        }
+        try {
+            const response = await fetch(url, {signal: request.signal, redirect: "error"});
+            if (!response.ok) throw new Error();
+            const ip = response.status === 204 ? null : await response.json();
+            if (request.signal.aborted || input.value.trim()) return;
+            if (!ip) {
+                feedback.textContent = "No free IP addresses in this range.";
+                return;
+            }
+            input.value = ip;
+            row.querySelector(".error-inline")?.remove();
+            refresh();
+            input.focus();
+        } catch {
+            if (!request.signal.aborted) feedback.textContent = "Could not find a free IP. Try again.";
         }
     });
+    refresh();
 })();
 </script>
 {{end}}

@@ -38,6 +38,9 @@ broaden it.
   actor and the host's own CA inside the transaction that reads, blocks,
   deletes, or reauthorizes. Only an active admin may bypass CA ownership. An
   active mesh import still prevents operator blocking, deletion, and unblock.
+- Web IP suggestions use the authorized host's network and an exact configured
+  CIDR. For non-admins the network must share the authorized CA and the
+  address lookup is restricted to that CA.
 - Operator-facing host deletion and unblock authorize inside their own
   transaction, so a request whose owner is disabled after bearer
   authentication cannot remove the host, blocklist its certificates, or
@@ -120,6 +123,10 @@ and resource-scoped, TTL-bounded, and accepted at most once.
 
 - Enrollment consumes a host-bound token in the same transaction that enrolls
   the Host; failed enrollment does not burn the token.
+- Web re-enrollment checks the current operator, Host scope and status, signing
+  CA status and validity window, and active owner in the transaction that
+  replaces unused tokens and records the request. The token is returned only
+  in the POST response.
 - Host block and unblock delete unused enrollment tokens transactionally for
   ordinary and finalized imported Hosts. Imported-Host unblock still resumes
   the current identity without accepting a pre-block token for key replacement.
@@ -138,6 +145,11 @@ and resource-scoped, TTL-bounded, and accepted at most once.
 
 ### Test anchors
 
+- `internal/web/host_reenroll_test.go`: CSRF, disclosure, TTL, superseding,
+  single use and Host eligibility for Web re-enrollment.
+- `internal/store/sqlite_host_operator_test.go`: stale authority, a signing CA
+  outside its validity window, and audit failures preserve the previous token
+  and leave no issuance record (SEC-TENANT-001, SEC-PERSIST-001).
 - `internal/store/sqlite_enroll_token_test.go`: rollback and concurrent
   exactly-once enrollment.
 - `internal/api/unblock_imported_host_token_test.go`: block invalidates unused

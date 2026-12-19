@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/forgekeep/nebula-mesh/internal/models"
 )
@@ -109,4 +110,45 @@ func (s *SQLiteStore) loadHostForOperator(ctx context.Context, tx *sql.Tx, opera
 		return nil, fmt.Errorf("load scoped host: %w", err)
 	}
 	return h, nil
+}
+
+// CreateReenrollmentTokenForOperator binds the operator, signing authority,
+// token replacement and audit record to one snapshot (SEC-PERSIST-001).
+func (s *SQLiteStore) CreateReenrollmentTokenForOperator(ctx context.Context, operatorID string, expected *models.Host, token string, expiresAt time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin host re-enrollment: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	host, err := s.loadHostForOperator(ctx, tx, operatorID, expected.ID)
+	if err != nil {
+		return err
+	}
+	if !host.CanReenroll() || host.NetworkID != expected.NetworkID || host.CAID != expected.CAID {
+		return ErrIssuanceNotAllowed
+	}
+	var actor string
+	var notBefore, notAfter time.Time
+	err = tx.QueryRowContext(ctx, `SELECT actor.username, c.not_before, c.not_after FROM operators actor
+		JOIN cas c ON c.id = ?
+		JOIN operators owner ON owner.id = c.owner_operator_id
+		WHERE actor.id = ? AND c.status = ? AND owner.status = ?`,
+		host.CAID, operatorID, models.CAStatusActive, models.OperatorStatusActive).Scan(&actor, &notBefore, &notAfter)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrIssuanceNotAllowed
+	}
+	if err != nil {
+		return fmt.Errorf("check re-enrollment authority: %w", err)
+	}
+	if now := time.Now(); now.Before(notBefore) || now.After(notAfter) {
+		return ErrIssuanceNotAllowed
+	}
+	if err := s.replaceEnrollmentTokenInTx(ctx, tx, host.ID, token, expiresAt); err != nil {
+		return err
+	}
+	if err := addAuditEntry(ctx, tx, actor, "host.reenroll.requested", host.ID, "reenroll: "+host.Name); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

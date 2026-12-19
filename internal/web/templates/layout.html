@@ -124,6 +124,30 @@
         th { color: var(--text-muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
         tr:hover td { background: var(--bg-hover); }
 
+        .main:has(.hosts-list) { min-width: min(100%, 30rem); }
+        .hosts-list { overflow-x: auto; }
+        #hosts-table th:has(button) { padding: 0; }
+        #hosts-table th button {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            width: 100%;
+            padding: 10px 12px;
+            background: none;
+            border: 0;
+            color: inherit;
+            font: inherit;
+            letter-spacing: inherit;
+            text-transform: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+        #hosts-table th button:hover, #hosts-table th[aria-sort] { color: var(--text); }
+        #hosts-table th button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+        #hosts-table th span::after { content: "↕"; }
+        #hosts-table th[aria-sort="ascending"] span::after { content: "↑"; }
+        #hosts-table th[aria-sort="descending"] span::after { content: "↓"; }
+
         .btn {
             display: inline-block;
             padding: 8px 16px;
@@ -163,6 +187,16 @@
         .badge-active { background: #1a3328; color: var(--success); }
         .badge-retired { background: #3d3520; color: var(--warning); }
         .badge-warning { background: #3d2a20; color: var(--warning); }
+
+        .main:has(#host-edit-ips) { min-width: min(100%, 24rem); }
+        #host-edit-ips { container-type: inline-size; }
+        #host-edit-ips .ip-row { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
+        #host-edit-ips .ip-row:only-child [data-action="remove"] { display: none; }
+        #host-edit-ips select { width: auto; max-width: 100%; }
+        #host-edit-ips input { flex: 1 1 140px; min-width: 0; }
+        @container (max-width: 440px) {
+            #host-edit-ips input { flex-basis: 100%; }
+        }
 
         .form-group { margin-bottom: 16px; }
         .form-group label { display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 4px; }

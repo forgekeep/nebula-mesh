@@ -201,3 +201,57 @@ func seedHostOperatorScope(t *testing.T) (s *SQLiteStore, owner, other, admin st
 	}
 	return s, ca.OwnerOperatorID, "other-host-operator", "admin-host-operator", h
 }
+
+// SEC-PERSIST-001, SEC-TENANT-001: changes after rendering the host detail
+// and failed audit writes cannot leave a replacement credential behind.
+func TestReenrollmentTokenForOperatorRejectsStaleAuthority(t *testing.T) {
+	for _, reason := range []string{"foreign", "disabled actor", "disabled owner", "blocked", "retired CA", "expired CA", "future CA", "audit failure"} {
+		t.Run(reason, func(t *testing.T) {
+			s, owner, other, admin, h := seedHostOperatorScope(t)
+			ctx := t.Context()
+			now := time.Now()
+			expires := now.Add(time.Hour)
+			// The shared import fixture uses a fixed CA validity window.
+			notBefore, notAfter := now.Add(-time.Hour), now.Add(time.Hour)
+			require.NoError(t, s.CreateTokenForHost(ctx, h.ID, "old", expires))
+			actor := admin
+			want := ErrIssuanceNotAllowed
+			switch reason {
+			case "foreign":
+				actor, want = other, ErrHostAccessDenied
+			case "disabled actor":
+				require.NoError(t, s.DisableOperator(ctx, actor))
+				want = ErrHostAccessDenied
+			case "disabled owner":
+				require.NoError(t, s.DisableOperator(ctx, owner))
+			case "blocked":
+				require.NoError(t, s.UpdateHostStatus(ctx, h.ID, models.HostStatusBlocked))
+			case "retired CA":
+				require.NoError(t, s.UpdateCAStatus(ctx, h.CAID, models.CAStatusRetired))
+			case "expired CA":
+				notAfter = now.Add(-time.Minute)
+			case "future CA":
+				notBefore = now.Add(time.Minute)
+			case "audit failure":
+				_, err := s.db.ExecContext(ctx, `CREATE TRIGGER reject_audit BEFORE INSERT ON audit_log
+					BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`)
+				require.NoError(t, err)
+			}
+			_, err := s.db.ExecContext(ctx, `UPDATE cas SET not_before = ?, not_after = ? WHERE id = ?`, notBefore, notAfter, h.CAID)
+			require.NoError(t, err)
+			err = s.CreateReenrollmentTokenForOperator(ctx, actor, h, "replacement", expires)
+			if reason == "audit failure" {
+				require.ErrorContains(t, err, "audit unavailable")
+			} else {
+				require.ErrorIs(t, err, want)
+			}
+			_, err = s.GetEnrollmentToken(ctx, "old")
+			require.NoError(t, err)
+			_, err = s.GetEnrollmentToken(ctx, "replacement")
+			require.ErrorIs(t, err, ErrNotFound)
+			entries, err := s.ListAuditEntries(ctx, AuditFilter{Action: "host.reenroll.requested"})
+			require.NoError(t, err)
+			require.Empty(t, entries)
+		})
+	}
+}

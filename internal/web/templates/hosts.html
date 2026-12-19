@@ -7,9 +7,9 @@
 </div>
 
 {{if .Hosts}}
-<div class="card">
+<div class="card hosts-list">
     <table id="hosts-table">
-        <thead><tr><th>Name</th><th>Overlay Addresses</th><th>Groups</th><th>Network</th><th>Role</th><th>Status</th><th>Online</th><th>Last Seen</th><th>Nebula</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Overlay Addresses</th><th>Groups</th><th>Network</th><th>Role</th><th>Status</th><th>Online</th><th>Last Seen</th><th>Nebula</th><th>Actions</th></tr></thead>
         <tbody>
         {{range .Hosts}}
         <tr id="host-{{.ID}}" data-host-id="{{.ID}}">
@@ -20,7 +20,7 @@
             <td>{{.Role}}</td>
             <td><span class="badge badge-{{.Status}}">{{.Status}}</span></td>
             <td><span class="badge badge-online" data-online="{{.Online}}">{{if .Online}}online{{else}}offline{{end}}</span></td>
-            <td class="host-last-seen">{{if .LastSeenAt}}{{.LastSeenAt.Format "2006-01-02 15:04"}}{{else}}—{{end}}</td>
+            <td class="host-last-seen"{{if .LastSeenAt}} data-sort="{{.LastSeenAt.UnixMilli}}"{{end}}>{{if .LastSeenAt}}{{.LastSeenAt.Format "2006-01-02 15:04"}}{{else}}—{{end}}</td>
             <td class="host-nebula">{{with nebulaRuntime .Host}}{{if .Known}}<span title="{{.SourceLabel}}">{{.Version}}</span>{{if not .Supported}} (unsupported){{end}}{{else}}—{{end}}{{end}}</td>
             <td>
                 {{if and (ne (printf "%s" .Status) "blocked") (ne (printf "%s" .Status) "importing")}}
@@ -36,11 +36,53 @@
         </tbody>
     </table>
 </div>
-<script>
-// Subscribe to live host.seen events. When SSE is unavailable (proxy
-// stripping text/event-stream, ancient browser) we silently fall back to
-// the existing 30s htmx polling.
+<script id="hosts-list">
 (function () {
+    const table = document.getElementById("hosts-table");
+    const body = table.tBodies[0];
+    const collator = new Intl.Collator("en", {numeric: true, sensitivity: "base"});
+    let active;
+    let direction;
+    let pending = false;
+
+    function sortRows() {
+        pending = false;
+        const rows = Array.from(body.rows, row => {
+            const cell = row.cells[active.cellIndex];
+            return {row, key: cell.dataset.sort || cell.textContent.trim()};
+        });
+        rows.sort((a, b) => {
+            if (a.key === "—" || b.key === "—") {
+                return Number(a.key === "—") - Number(b.key === "—");
+            }
+            return direction * collator.compare(a.key, b.key);
+        });
+
+        // Move only out-of-order rows so live updates preserve the existing controls and HTMX bindings.
+        let next = body.firstElementChild;
+        for (const {row} of rows) {
+            if (row === next) next = next.nextElementSibling;
+            else body.insertBefore(row, next);
+        }
+    }
+
+    for (const header of table.tHead.rows[0].cells) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = header.textContent;
+        const arrow = document.createElement("span");
+        arrow.setAttribute("aria-hidden", "true");
+        button.append(arrow);
+        header.replaceChildren(button);
+        button.addEventListener("click", () => {
+            direction = active === header ? -direction : 1;
+            if (active) active.removeAttribute("aria-sort");
+            active = header;
+            active.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+            sortRows();
+        });
+    }
+
     if (!window.EventSource) { return; }
     var es = new EventSource("/ui/events");
     es.addEventListener("host.seen", function (msg) {
@@ -57,6 +99,14 @@
             if (lastSeen && ev.last_seen) {
                 var d = new Date(ev.last_seen);
                 lastSeen.textContent = d.toISOString().slice(0, 16).replace("T", " ");
+                lastSeen.dataset.sort = d.getTime();
+            }
+            if (active && !pending) {
+                const cell = row.cells[active.cellIndex];
+                if (cell === lastSeen || cell.contains(badge)) {
+                    pending = true;
+                    requestAnimationFrame(sortRows);
+                }
             }
         } catch (e) { /* ignore malformed events */ }
     });

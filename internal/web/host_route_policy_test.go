@@ -15,7 +15,9 @@ import (
 func TestWebOperatorHostRoutesDenyForeignScope(t *testing.T) {
 	const prefix = "/ui/hosts/{id}"
 	classified := map[string]int{
-		"GET " + prefix: http.StatusForbidden, "GET " + prefix + "/edit": http.StatusForbidden,
+		"POST " + prefix + "/reenroll":    http.StatusForbidden,
+		"GET " + prefix + "/available-ip": http.StatusForbidden,
+		"GET " + prefix:                   http.StatusForbidden, "GET " + prefix + "/edit": http.StatusForbidden,
 		"POST " + prefix + "/edit": http.StatusForbidden, "POST " + prefix + "/mobile-bundle/generate": http.StatusForbidden,
 		"POST " + prefix + "/block": http.StatusForbidden, "POST " + prefix + "/clear-restart-pending": http.StatusForbidden,
 		"DELETE " + prefix: http.StatusForbidden,

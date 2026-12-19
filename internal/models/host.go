@@ -191,6 +191,13 @@ type Host struct {
 	UpdatedAt              time.Time     `json:"updated_at"`
 }
 
+// CanReenroll excludes mobile bundles and hosts without a signing CA.
+// Legacy agents may have an empty kind.
+func (h *Host) CanReenroll() bool {
+	return h.CAID != "" && (h.Kind == HostKindAgent || h.Kind == "") &&
+		(h.Status == HostStatusPending || h.Status == HostStatusEnrolled)
+}
+
 // MaxAddressesPerHost is the maximum number of overlay addresses a host can have.
 // This is a soft limit to prevent cert bloat; Nebula v2 certs have no hard limit
 // but practical deployments should not exceed this without good reason.

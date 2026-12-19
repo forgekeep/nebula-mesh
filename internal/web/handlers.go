@@ -1142,6 +1142,43 @@ func (w *Web) handleHostDetail(rw http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (w *Web) handleHostReenroll(rw http.ResponseWriter, r *http.Request) {
+	op := w.session.CurrentOperator(r)
+	if op == nil {
+		http.Redirect(rw, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	ctx := r.Context()
+	host, err := w.store.GetHostForOperator(ctx, op.ID, chi.URLParam(r, "id"))
+	if w.writeHostOperationError(rw, r, err, "Failed to load host") {
+		return
+	}
+	if !host.CanReenroll() {
+		http.Error(rw, "Host cannot be re-enrolled", http.StatusConflict)
+		return
+	}
+	token, err := bootstraptoken.Generate(bootstraptoken.PurposeEnrollment)
+	if err != nil {
+		http.Error(rw, "Failed to generate enrollment token", http.StatusInternalServerError)
+		return
+	}
+	expires := time.Now().Add(w.tokenTTLFor(ctx, host.NetworkID))
+	err = w.store.CreateReenrollmentTokenForOperator(ctx, op.ID, host, token, expires)
+	if errors.Is(err, store.ErrIssuanceNotAllowed) {
+		http.Error(rw, "Host cannot be re-enrolled", http.StatusConflict)
+		return
+	}
+	if w.writeHostOperationError(rw, r, err, "Failed to issue enrollment token") {
+		return
+	}
+	w.renderForRequest(rw, r, "host_detail.html", map[string]any{
+		"Active":         "hosts",
+		"Host":           host,
+		"Token":          token,
+		"TokenExpiresAt": expires.UTC(),
+	})
+}
+
 func (w *Web) handleHostEdit(rw http.ResponseWriter, r *http.Request) {
 	host, ok := w.loadAccessibleHost(rw, r)
 	if !ok {

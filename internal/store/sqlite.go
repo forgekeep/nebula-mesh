@@ -2213,10 +2213,6 @@ func (s *SQLiteStore) CreateToken(ctx context.Context, t *models.EnrollmentToken
 // The `token` argument is the raw value handed back to the caller; the store
 // only ever persists its keyed verifier (SEC-CREDENTIAL-001).
 func (s *SQLiteStore) CreateTokenForHost(ctx context.Context, hostID, token string, expiresAt time.Time) error {
-	tokenHash, err := s.credentialDigest(credentialhash.PurposeEnrollmentToken, token)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -2227,6 +2223,20 @@ func (s *SQLiteStore) CreateTokenForHost(ctx context.Context, hostID, token stri
 		}
 	}()
 
+	if err := s.replaceEnrollmentTokenInTx(ctx, tx, hostID, token, expiresAt); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit create token: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) replaceEnrollmentTokenInTx(ctx context.Context, tx *sql.Tx, hostID, token string, expiresAt time.Time) error {
+	tokenHash, err := s.credentialDigest(credentialhash.PurposeEnrollmentToken, token)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM enrollment_tokens WHERE host_id = ? AND used = 0`, hostID); err != nil {
 		return fmt.Errorf("delete previous tokens: %w", err)
 	}
@@ -2237,9 +2247,6 @@ func (s *SQLiteStore) CreateTokenForHost(ctx context.Context, hostID, token stri
 		id, hostID, tokenHash, expiresAt, now,
 	); err != nil {
 		return fmt.Errorf("insert token: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit create token: %w", err)
 	}
 	return nil
 }
@@ -3183,6 +3190,10 @@ func (s *SQLiteStore) SetNetworkConfigAndBumpVersion(ctx context.Context, networ
 // --- Audit Log ---
 
 func (s *SQLiteStore) AddAuditEntry(ctx context.Context, actor, action, resource, details string) error {
+	return addAuditEntry(ctx, s.db, actor, action, resource, details)
+}
+
+func addAuditEntry(ctx context.Context, db sqlConn, actor, action, resource, details string) error {
 	// The id must not be timestamp-derived: two concurrent writes landing
 	// on the same nanosecond would collide on the PRIMARY KEY, and every
 	// caller fire-and-forgets this method's error, so the losing row would
@@ -3193,7 +3204,7 @@ func (s *SQLiteStore) AddAuditEntry(ctx context.Context, actor, action, resource
 		return fmt.Errorf("audit entry id: %w", err)
 	}
 	id := "audit_" + hex.EncodeToString(suffix)
-	_, err := s.db.ExecContext(ctx,
+	_, err := db.ExecContext(ctx,
 		`INSERT INTO audit_log (id, actor, action, resource, details) VALUES (?, ?, ?, ?, ?)`,
 		id, actor, action, resource, details,
 	)

@@ -871,7 +871,8 @@ and config files while the session has status `collecting`; signed polls return
 The session page shows a normalized Host proposal with source snapshot IDs and
 the status each Host will receive.
 Resolve blockers such as missing lighthouse or relay endpoints, divergent
-firewalls, divergent blocklists and unsupported connectivity settings.
+firewalls, firewall rules that Nebula cannot load, divergent blocklists and
+unsupported connectivity settings.
 Warnings for certificate expiry or optional settings require a checkbox
 acknowledgement.
 

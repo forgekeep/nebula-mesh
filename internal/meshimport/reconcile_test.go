@@ -486,6 +486,49 @@ func TestNormalizeFirewallSelectors(t *testing.T) {
 	}
 }
 
+// TestReconcileFirewallRefusesUnloadablePortAndProto checks that agreement
+// between hosts is not enough: a rule that Nebula cannot parse blocks the
+// import, while the less common forms that it does load are kept as they are.
+func TestReconcileFirewallRefusesUnloadablePortAndProto(t *testing.T) {
+	cases := []struct {
+		port, proto string
+		wantBlocked bool
+	}{
+		{"0", "tcp", false},
+		{"fragment", "any", false},
+		{"80 - 90", "tcp", false},
+		{"", "tcp", true},
+		{"abc", "tcp", true},
+		// Nebula 1.10 loads this port, 1.12 does not.
+		{"70000", "tcp", true},
+		{"90-80", "tcp", true},
+		{"22", "", true},
+		{"22", "sctp", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.port+"/"+tc.proto, func(t *testing.T) {
+			fixture := newCertificateFixture(t)
+			first := fixture.snapshot(t, "first", "first", "10.42.0.20/24", []string{"ops"})
+			second := fixture.snapshot(t, "second", "second", "10.42.0.21/24", []string{"ops"})
+			policy := FirewallPolicy{Outbound: []FirewallRule{{Port: tc.port, Proto: tc.proto, Group: "any"}}}
+			first.Config.Firewall = policy
+			second.Config.Firewall = policy
+
+			report := fixture.reconcile(first, second)
+			if tc.wantBlocked {
+				requireIssueCode(t, report.Blockers, IssueInvalidFirewall)
+				return
+			}
+			if len(report.Blockers) != 0 {
+				t.Fatalf("loadable policy blocked: %#v", report.Blockers)
+			}
+			if !reflect.DeepEqual(report.Proposal.Firewall.Outbound, policy.Outbound) {
+				t.Fatalf("firewall proposal = %#v, want %#v", report.Proposal.Firewall, policy)
+			}
+		})
+	}
+}
+
 // TestNormalizeFirewallTrimsIntoStoredRule pins that normalization trims the
 // values it stores, not just the ones it checks. The renderer re-validates the
 // persisted policy without trimming, so a rule that only parses once trimmed

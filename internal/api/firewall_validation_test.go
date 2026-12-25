@@ -231,3 +231,49 @@ func TestUpdateFirewall_CIDRRulesRoundTripThroughGet(t *testing.T) {
 	assert.Equal(t, "admin", got.Inbound[1].Group)
 	assert.Equal(t, "192.168.50.0/24", got.Inbound[1].LocalCidr)
 }
+
+// TestUpdateFirewall_RejectsUnloadablePortAndProto verifies that a rule Nebula
+// cannot parse is refused in either direction and leaves the stored policy
+// alone. Such a rule used to reach every host, and Nebula does not start with
+// it.
+func TestUpdateFirewall_RejectsUnloadablePortAndProto(t *testing.T) {
+	srv, testDB := newTestServer(t)
+	opKey, _, ca := createOperatorWithCA(t, srv)
+	net := &models.Network{
+		ID:    "net-fw-port-proto",
+		Name:  "Net FW Port Proto",
+		CAID:  ca.ID,
+		CIDRs: []string{"10.0.0.0/8"},
+	}
+	require.NoError(t, testDB.CreateNetwork(context.Background(), net))
+
+	allowAll := map[string]string{"port": "any", "proto": "any", "group": "any"}
+	put := func(inbound, outbound map[string]string) int {
+		body, err := json.Marshal(map[string]any{
+			"inbound":  []map[string]string{inbound},
+			"outbound": []map[string]string{outbound},
+		})
+		require.NoError(t, err)
+		return putFirewall(t, srv, opKey, net.ID, body).Code
+	}
+
+	fragments := map[string]string{"port": "fragment", "proto": "any", "group": "web"}
+	require.Equal(t, http.StatusOK, put(fragments, allowAll))
+	stored, err := testDB.GetNetworkConfig(context.Background(), net.ID, "firewall")
+	require.NoError(t, err)
+
+	for _, rule := range []map[string]string{
+		{"port": "abc", "proto": "tcp", "group": "web"},
+		{"port": "65536", "proto": "tcp", "group": "web"},
+		{"port": "90-80", "proto": "tcp", "group": "web"},
+		{"port": "22", "proto": "sctp", "group": "web"},
+		{"port": "22", "proto": "TCP", "group": "web"},
+	} {
+		assert.Equal(t, http.StatusBadRequest, put(rule, allowAll), "inbound rule %v", rule)
+		assert.Equal(t, http.StatusBadRequest, put(allowAll, rule), "outbound rule %v", rule)
+	}
+
+	after, err := testDB.GetNetworkConfig(context.Background(), net.ID, "firewall")
+	require.NoError(t, err)
+	assert.Equal(t, stored, after, "a refused policy must not replace the stored one")
+}

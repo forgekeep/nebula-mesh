@@ -398,6 +398,11 @@ its next poll. Mobile bundles include them too. Note that mesh import always
 captures firewall policy at network level — per-host rules are never derived
 from imported configs.
 
+The API refuses a network policy with a rule that Nebula cannot load, because
+hosts would refuse their whole config: `proto` is `any`, `tcp`, `udp` or
+`icmp`, and `port` is `any`, `fragment`, a port `0-65535` (`0` means any) or an
+ascending range `a-b`.
+
 #### Address-scoped rules: `cidr` and `local_cidr`
 
 Both the network policy and per-host rules accept Nebula's

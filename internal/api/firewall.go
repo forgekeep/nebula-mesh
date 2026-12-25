@@ -46,14 +46,11 @@ var defaultFirewallRules = firewallRulesRequest{
 // every agent, where Nebula treats the empty selector as match-any — a broader
 // allow than intended. So exactly one selector is required (group or cidr;
 // Nebula OR's them, so both at once widens the rule), the group length is
-// bounded consistently with host group caps, and the prefixes must be values
-// Nebula can parse.
+// bounded consistently with host group caps, and the port, proto and prefixes
+// must be values Nebula can parse.
 func validateFirewallRule(rule firewallRule) error {
-	if rule.Port == "" {
-		return errors.New("port must not be empty")
-	}
-	if rule.Proto == "" {
-		return errors.New("proto must not be empty")
+	if err := models.ValidateFirewallPortProto(rule.Port, rule.Proto); err != nil {
+		return err
 	}
 	if err := models.ValidateFirewallSelectors(rule.Group, rule.Cidr); err != nil {
 		return err

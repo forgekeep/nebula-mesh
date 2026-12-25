@@ -419,6 +419,47 @@ func ValidateFirewallCIDR(field, value string) error {
 	return err
 }
 
+// ValidateFirewallPortProto validates the port and proto of a network-wide
+// firewall rule. It accepts what every supported Nebula release loads: hosts
+// refuse the whole config over one rule they cannot parse. That includes forms
+// the stricter per-host validation leaves out ("0", "fragment", "80 - 90"),
+// because stored and imported policies may already rely on them.
+func ValidateFirewallPortProto(port, proto string) error {
+	switch proto {
+	case "any", "tcp", "udp", "icmp":
+	default:
+		return fmt.Errorf("proto must be one of any, tcp, udp, icmp")
+	}
+	if port == "any" || port == "fragment" {
+		return nil
+	}
+	lo, hi, isRange := strings.Cut(port, "-")
+	if !isRange {
+		_, err := parseNebulaPort(port)
+		return err
+	}
+	first, err := parseNebulaPort(strings.Trim(lo, " "))
+	if err != nil {
+		return err
+	}
+	last, err := parseNebulaPort(strings.Trim(hi, " "))
+	if err != nil {
+		return err
+	}
+	if first > last {
+		return fmt.Errorf("port range start must not exceed its end")
+	}
+	return nil
+}
+
+func parseNebulaPort(s string) (uint64, error) {
+	n, err := strconv.ParseUint(s, 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("port must be \"any\", \"fragment\", a port between 0 and 65535, or a range \"a-b\"")
+	}
+	return n, nil
+}
+
 // validateFirewallPort accepts "any", a single port 1-65535, or an
 // ascending range "a-b" within those bounds — the forms Nebula's firewall
 // accepts for the port field.

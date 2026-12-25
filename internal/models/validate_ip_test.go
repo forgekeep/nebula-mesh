@@ -1,8 +1,15 @@
 package models
 
 import (
+	"log/slog"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/slackhq/nebula"
+	"github.com/slackhq/nebula/cert"
+	"github.com/slackhq/nebula/config"
 )
 
 func TestFriendlyAddrError_DropsParseAddrText(t *testing.T) {
@@ -287,4 +294,70 @@ func TestValidateFirewallCIDR(t *testing.T) {
 			t.Errorf("ValidateFirewallCIDR(%q) = nil, want error", bad)
 		}
 	}
+}
+
+// TestValidateFirewallPortProto_MatchesNebula compares the validation with
+// Nebula's own rule loader, so that neither accepts a rule the other refuses.
+func TestValidateFirewallPortProto_MatchesNebula(t *testing.T) {
+	tests := []struct {
+		port, proto string
+		valid       bool
+	}{
+		{"any", "any", true},
+		{"any", "icmp", true},
+		{"fragment", "any", true},
+		{"0", "tcp", true},
+		{"22", "tcp", true},
+		{"65535", "udp", true},
+		{"8000-9000", "udp", true},
+		{"80 - 90", "tcp", true},
+		{"0-100", "tcp", true},
+		{"", "tcp", false},
+		{"abc", "tcp", false},
+		{"ANY", "tcp", false},
+		{" 80", "tcp", false},
+		{"+80", "tcp", false},
+		{"65536", "tcp", false},
+		{"80,443", "tcp", false},
+		{"80-", "tcp", false},
+		{"-80", "tcp", false},
+		{"1-2-3", "tcp", false},
+		{"90-80", "tcp", false},
+		{"22", "", false},
+		{"22", "TCP", false},
+		{"22", "sctp", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.port+"/"+tc.proto, func(t *testing.T) {
+			if err := ValidateFirewallPortProto(tc.port, tc.proto); (err == nil) != tc.valid {
+				t.Errorf("ValidateFirewallPortProto = %v, want valid %v", err, tc.valid)
+			}
+			if err := loadNebulaRule(t, tc.port, tc.proto); (err == nil) != tc.valid {
+				t.Errorf("Nebula loads the rule with %v, want valid %v", err, tc.valid)
+			}
+		})
+	}
+
+	// Nebula 1.12 ignores the port of an ICMP rule, but 1.10 still parses it.
+	if err := ValidateFirewallPortProto("abc", "icmp"); err == nil {
+		t.Error("an ICMP rule with an unparseable port must be rejected")
+	}
+}
+
+// addresslessCertificate is all that Nebula's firewall asks of a certificate
+// before it loads rules.
+type addresslessCertificate struct{ cert.Certificate }
+
+func (addresslessCertificate) Networks() []netip.Prefix       { return nil }
+func (addresslessCertificate) UnsafeNetworks() []netip.Prefix { return nil }
+
+func loadNebulaRule(t *testing.T, port, proto string) error {
+	t.Helper()
+	logger := slog.New(slog.DiscardHandler)
+	cfg := config.NewC(logger)
+	cfg.Settings["firewall"] = map[string]any{
+		"inbound": []any{map[string]any{"port": port, "proto": proto, "host": "any"}},
+	}
+	fw := nebula.NewFirewall(logger, time.Minute, time.Minute, time.Minute, addresslessCertificate{})
+	return nebula.AddFirewallRulesFromConfig(logger, true, cfg, fw)
 }

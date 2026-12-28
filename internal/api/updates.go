@@ -12,6 +12,7 @@ import (
 
 	apipop "github.com/forgekeep/nebula-mesh/internal/api/pop"
 	"github.com/forgekeep/nebula-mesh/internal/bootstraptoken"
+	"github.com/forgekeep/nebula-mesh/internal/configinput"
 	"github.com/forgekeep/nebula-mesh/internal/models"
 	"github.com/forgekeep/nebula-mesh/internal/pki"
 	corepop "github.com/forgekeep/nebula-mesh/internal/pop"
@@ -297,7 +298,10 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 	// outstanding; only the token hash is stored, so the previous one cannot
 	// be re-sent. A live manual recovery token takes priority: defer the
 	// offer without clearing pending_rekey or suppressing other updates.
-	if host.PendingRekey {
+	//
+	// An unusable firewall policy defers the offer too: the enrollment would be
+	// refused, and an agent that retries it never reads the blocklist.
+	if host.PendingRekey && s.canRenderFirewall(ctx, host) {
 		tokenStr, tokenErr := bootstraptoken.Generate(bootstraptoken.PurposeEnrollment)
 		if tokenErr != nil {
 			s.logger.Error("generate rekey token", "host", host.ID, "error", tokenErr)
@@ -316,6 +320,14 @@ func (s *Server) handleAgentUpdates(w http.ResponseWriter, r *http.Request) {
 
 	resp.HasUpdates = len(blocklist) > 0 || resp.CertificatePEM != nil || resp.CACertPEM != nil || resp.ConfigYAML != nil || resp.RekeyRequired
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) canRenderFirewall(ctx context.Context, host *models.Host) bool {
+	if _, _, err := configinput.NetworkFirewall(ctx, s.store, host.NetworkID); err != nil {
+		s.logger.Error("rekey deferred", "host", host.ID, "network", host.NetworkID, "error", err)
+		return false
+	}
+	return true
 }
 
 func (s *Server) sealRekeyToken(ctx context.Context, hostID, token string) (string, error) {

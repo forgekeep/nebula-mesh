@@ -1,6 +1,7 @@
 package configgen
 
 import (
+	"errors"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -39,32 +40,105 @@ func TestFirewallRulesFromJSON(t *testing.T) {
 			wantOutLen:  0,
 		},
 		{
-			name:        "malformed JSON -> defaults + error",
-			json:        `{not json`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
-			wantOutLen:  len(DefaultFirewallOutbound),
+			name:    "malformed JSON -> error",
+			json:    `{not json`,
+			wantErr: true,
 		},
 		{
-			name:        "empty group (work-322fy footgun) -> defaults + error",
-			json:        `{"inbound":[{"port":"22","proto":"tcp","group":""}],"outbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
-			wantOutLen:  len(DefaultFirewallOutbound),
+			name:    "empty group (work-322fy footgun) -> error",
+			json:    `{"inbound":[{"port":"22","proto":"tcp","group":""}],"outbound":[]}`,
+			wantErr: true,
 		},
 		{
-			name:        "empty port -> defaults + error",
-			json:        `{"inbound":[],"outbound":[{"port":"","proto":"any","group":"any"}]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
-			wantOutLen:  len(DefaultFirewallOutbound),
+			name:    "empty port -> error",
+			json:    `{"inbound":[],"outbound":[{"port":"","proto":"any","group":"any"}]}`,
+			wantErr: true,
 		},
 		{
-			name:        "empty proto -> defaults + error",
-			json:        `{"inbound":[{"port":"22","proto":"","group":"admin"}],"outbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
-			wantOutLen:  len(DefaultFirewallOutbound),
+			name:    "empty proto -> error",
+			json:    `{"inbound":[{"port":"22","proto":"","group":"admin"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "unparseable port -> error",
+			json:    `{"inbound":[{"port":"abc","proto":"tcp","group":"admin"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "inverted port range -> error",
+			json:    `{"inbound":[],"outbound":[{"port":"90-80","proto":"tcp","group":"any"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "unknown proto -> error",
+			json:    `{"inbound":[{"port":"22","proto":"sctp","group":"admin"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name: "uncommon ports that Nebula loads applied verbatim",
+			json: `{"inbound":[{"port":"0","proto":"tcp","group":"web"},{"port":"fragment","proto":"any","group":"web"},{"port":"80 - 90","proto":"tcp","group":"web"}],"outbound":[]}`,
+			wantInbound: []FirewallRule{
+				{Port: "0", Proto: "tcp", Group: "web"},
+				{Port: "fragment", Proto: "any", Group: "web"},
+				{Port: "80 - 90", Proto: "tcp", Group: "web"},
+			},
+		},
+		{
+			name: "signed ports that only Nebula 1.10 loads -> plain ports, the other rules stay",
+			json: `{"inbound":[{"port":"+443","proto":"tcp","group":"web"},{"port":"+80-+90","proto":"tcp","group":"web"},{"port":"+80 - 90","proto":"udp","cidr":"10.0.0.0/8"},{"port":"22","proto":"tcp","group":"admin"}],"outbound":[{"port":"+53","proto":"udp","group":"dns"}]}`,
+			wantInbound: []FirewallRule{
+				{Port: "443", Proto: "tcp", Group: "web"},
+				{Port: "80-90", Proto: "tcp", Group: "web"},
+				{Port: "80-90", Proto: "udp", Cidr: "10.0.0.0/8"},
+				{Port: "22", Proto: "tcp", Group: "admin"},
+			},
+			wantOutLen: 1,
+		},
+		{
+			name:    "sign before anything but a port -> error",
+			json:    `{"inbound":[{"port":"+any","proto":"tcp","group":"web"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "signed port with a space -> error",
+			json:    `{"inbound":[{"port":" +443","proto":"tcp","group":"web"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "port out of range, which Nebula 1.10 loads but never matches -> error",
+			json:    `{"inbound":[{"port":"70000","proto":"tcp","group":"web"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			// 1.10 matches no ICMP packet with these, and newer releases ignore
+			// them. "any" would open ICMP on 1.10.
+			name: "ICMP ports that 1.10 loads -> as stored, without the plus",
+			json: `{"inbound":[{"port":"70000","proto":"icmp","group":"any"},{"port":"80 - 70000","proto":"icmp","group":"any"},{"port":"+8","proto":"icmp","group":"web"}],"outbound":[]}`,
+			wantInbound: []FirewallRule{
+				{Port: "70000", Proto: "icmp", Group: "any"},
+				{Port: "80 - 70000", Proto: "icmp", Group: "any"},
+				{Port: "8", Proto: "icmp", Group: "web"},
+			},
+		},
+		{
+			name:    "ICMP port that 1.10 cannot parse -> error",
+			json:    `{"inbound":[{"port":"echo","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "descending ICMP range -> error",
+			json:    `{"inbound":[{"port":"90-80","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "ICMP range that 1.10 turns into a descending one -> error",
+			json:    `{"inbound":[{"port":"5-4294967297","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "ICMP range that 1.10 cannot parse -> error",
+			json:    `{"inbound":[{"port":"-5","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
 		},
 	}
 
@@ -73,6 +147,9 @@ func TestFirewallRulesFromJSON(t *testing.T) {
 			in, out, err := FirewallRulesFromJSON(tc.json)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil && !errors.Is(err, ErrFirewallPolicy) {
+				t.Errorf("err = %v, want it to wrap ErrFirewallPolicy", err)
 			}
 			if len(in) != len(tc.wantInbound) {
 				t.Fatalf("inbound len = %d, want %d", len(in), len(tc.wantInbound))
@@ -89,14 +166,13 @@ func TestFirewallRulesFromJSON(t *testing.T) {
 	}
 }
 
-// TestFirewallRulesFromJSON_DefaultsAreLoadable guards that the baseline the
-// fallback returns actually renders into a Nebula-loadable config (no empty
-// group/host), so the "fall back to default on bad input" safety net can't
-// itself produce a broken config.
+// TestFirewallRulesFromJSON_DefaultsRenderValidRules guards that the baseline
+// of a network without a policy renders into a Nebula-loadable config (no
+// empty group/host).
 func TestFirewallRulesFromJSON_DefaultsRenderValidRules(t *testing.T) {
-	in, out, err := FirewallRulesFromJSON(`{"inbound":[{"port":"x","proto":"y","group":""}]}`)
-	if err == nil {
-		t.Fatal("expected error for empty-group rule")
+	in, out, err := FirewallRulesFromJSON("")
+	if err != nil {
+		t.Fatal(err)
 	}
 	mapped := mapFirewallRules(in)
 	mapped = append(mapped, mapFirewallRules(out)...)
@@ -219,34 +295,29 @@ func TestFirewallRulesFromJSON_CIDRFields(t *testing.T) {
 		{
 			// Nebula OR's group and cidr, so a rule with both is wider than
 			// either alone — refuse rather than render the wider rule.
-			name:        "group and cidr together -> defaults + error",
-			json:        `{"inbound":[{"port":"443","proto":"tcp","group":"web","cidr":"10.0.0.0/24"}],"outbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
+			name:    "group and cidr together -> error",
+			json:    `{"inbound":[{"port":"443","proto":"tcp","group":"web","cidr":"10.0.0.0/24"}],"outbound":[]}`,
+			wantErr: true,
 		},
 		{
-			name:        "no group and no cidr -> defaults + error",
-			json:        `{"inbound":[{"port":"443","proto":"tcp","local_cidr":"10.0.0.0/24"}],"outbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
+			name:    "no group and no cidr -> error",
+			json:    `{"inbound":[{"port":"443","proto":"tcp","local_cidr":"10.0.0.0/24"}],"outbound":[]}`,
+			wantErr: true,
 		},
 		{
-			name:        "unparseable cidr -> defaults + error",
-			json:        `{"inbound":[{"port":"443","proto":"tcp","cidr":"10.0.0.0/33"}],"outbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
+			name:    "unparseable cidr -> error",
+			json:    `{"inbound":[{"port":"443","proto":"tcp","cidr":"10.0.0.0/33"}],"outbound":[]}`,
+			wantErr: true,
 		},
 		{
-			name:        "bare IP is not a cidr -> defaults + error",
-			json:        `{"inbound":[{"port":"443","proto":"tcp","cidr":"10.0.0.1"}],"outbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
+			name:    "bare IP is not a cidr -> error",
+			json:    `{"inbound":[{"port":"443","proto":"tcp","cidr":"10.0.0.1"}],"outbound":[]}`,
+			wantErr: true,
 		},
 		{
-			name:        "unparseable local_cidr -> defaults + error",
-			json:        `{"outbound":[{"port":"any","proto":"any","group":"any","local_cidr":"nope"}],"inbound":[]}`,
-			wantErr:     true,
-			wantInbound: DefaultFirewallInbound,
+			name:    "unparseable local_cidr -> error",
+			json:    `{"outbound":[{"port":"any","proto":"any","group":"any","local_cidr":"nope"}],"inbound":[]}`,
+			wantErr: true,
 		},
 	}
 
@@ -255,6 +326,9 @@ func TestFirewallRulesFromJSON_CIDRFields(t *testing.T) {
 			in, _, err := FirewallRulesFromJSON(tc.json)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil && !errors.Is(err, ErrFirewallPolicy) {
+				t.Errorf("err = %v, want it to wrap ErrFirewallPolicy", err)
 			}
 			if len(in) != len(tc.wantInbound) {
 				t.Fatalf("inbound = %+v, want %+v", in, tc.wantInbound)

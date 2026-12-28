@@ -138,6 +138,20 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The rendered config comes after the token is consumed. A policy that
+	// cannot be rendered is refused here, so that the same token works once the
+	// operator corrects it.
+	if _, _, err := configinput.NetworkFirewall(r.Context(), s.store, network.ID); err != nil {
+		s.metrics.recordEnrollment(resultError)
+		s.logger.Error("render network firewall for enrollment", "network", network.ID, "host", host.ID, "error", err)
+		if errors.Is(err, configgen.ErrFirewallPolicy) {
+			writeError(w, http.StatusConflict, "enrollment refused: "+err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "enrollment failed")
+		return
+	}
+
 	// Parse public key from PEM
 	pubKey, _, _, err := cert.UnmarshalPublicKeyFromPEM([]byte(req.PublicKeyPEM))
 	if err != nil {
@@ -348,7 +362,10 @@ func (s *Server) renderHostConfigWithBlocklist(ctx context.Context, host *models
 		}
 	}
 
-	fwInbound, fwOutbound := s.firewallRulesForGenerator(ctx, host.NetworkID)
+	fwInbound, fwOutbound, err := configinput.NetworkFirewall(ctx, s.store, host.NetworkID)
+	if err != nil {
+		return nil, err
+	}
 
 	input := configgen.GeneratorInput{
 		HostName:         host.Name,

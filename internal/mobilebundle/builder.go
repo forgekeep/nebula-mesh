@@ -58,6 +58,13 @@ func Build(ctx context.Context, s store.Store, resolver interface {
 		return nil, fmt.Errorf("get network: %w", err)
 	}
 
+	// Resolve the network's firewall policy before signing: without a faithful
+	// rendering there is no bundle to put the certificate in.
+	fwInbound, fwOutbound, err := configinput.NetworkFirewall(ctx, s, host.NetworkID)
+	if err != nil {
+		return nil, err
+	}
+
 	// Build host prefixes.
 	prefixes, err := buildHostPrefixes(network, host.NebulaIPs)
 	if err != nil {
@@ -110,16 +117,6 @@ func Build(ctx context.Context, s store.Store, resolver interface {
 	mobileSettings, err := loadMobileSettings(ctx, s, host.NetworkID)
 	if err != nil {
 		return nil, err
-	}
-
-	// Resolve the network's firewall policy. Mirrors the agent enroll path
-	// (api.renderHostConfig): a network with no stored policy, or an unusable
-	// one, falls back to the safe baseline so the bundle is always loadable.
-	// This builder has no logger, so the unusable case is silently defaulted;
-	// FirewallRulesFromJSON returns the baseline either way.
-	fwInbound, fwOutbound := configgen.DefaultFirewallInbound, configgen.DefaultFirewallOutbound
-	if val, cfgErr := s.GetNetworkConfig(ctx, host.NetworkID, "firewall"); cfgErr == nil {
-		fwInbound, fwOutbound, _ = configgen.FirewallRulesFromJSON(val)
 	}
 
 	// Generate config.

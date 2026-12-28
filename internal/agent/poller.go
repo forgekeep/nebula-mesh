@@ -375,7 +375,7 @@ func (p *Poller) poll(ctx context.Context) error {
 		return nil
 	}
 
-	needsReload := false
+	needsReload := p.revocationReloadPending()
 	var renewedFingerprint string
 	if updates.CertificatePEM != nil {
 		certificate, remainder, err := cert.UnmarshalCertificateFromPEM([]byte(*updates.CertificatePEM))
@@ -400,6 +400,15 @@ func (p *Poller) poll(ctx context.Context) error {
 		}
 		restartKeys = changedRestartKeys(p.nebulaConfigPath(), *updates.ConfigYAML)
 	}
+	configYAML := updates.ConfigYAML
+	if configYAML == nil {
+		var err error
+		configYAML, err = p.revocationConfig(updates.Blocklist)
+		if err != nil {
+			// A renewed certificate in the same response must still be applied.
+			p.logger.Error("add revocations to nebula config", "path", p.nebulaConfigPath(), "error", err)
+		}
+	}
 
 	if updates.CertificatePEM != nil {
 		if err := fsutil.AtomicWriteFile(p.nebulaCertPath(), []byte(*updates.CertificatePEM), 0o644); err != nil {
@@ -418,8 +427,13 @@ func (p *Poller) poll(ctx context.Context) error {
 		needsReload = true
 	}
 
-	if updates.ConfigYAML != nil {
-		if err := fsutil.AtomicWriteFile(p.nebulaConfigPath(), []byte(*updates.ConfigYAML), 0o644); err != nil {
+	if configYAML != nil {
+		if updates.ConfigYAML == nil {
+			if err := p.markRevocationReload(); err != nil {
+				return err
+			}
+		}
+		if err := fsutil.AtomicWriteFile(p.nebulaConfigPath(), []byte(*configYAML), 0o644); err != nil {
 			return fmt.Errorf("write config: %w", err)
 		}
 		p.logger.Info("config updated", "path", p.nebulaConfigPath())
@@ -439,6 +453,9 @@ func (p *Poller) poll(ctx context.Context) error {
 		} else {
 			p.logger.Info("nebula reloaded", "via", p.reloadMechanism())
 		}
+	}
+	if reloadDelivered {
+		p.clearRevocationReload()
 	}
 	if updates.ConfigYAML != nil && updates.ConfigVersion > 0 && reloadDelivered {
 		if err := p.acknowledgeConfig(ctx, updates.ConfigVersion); err != nil {

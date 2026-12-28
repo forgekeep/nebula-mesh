@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/forgekeep/nebula-mesh/internal/configgen"
 	"github.com/forgekeep/nebula-mesh/internal/mobilebundle"
 	"github.com/forgekeep/nebula-mesh/internal/models"
 	"github.com/forgekeep/nebula-mesh/internal/store"
@@ -73,6 +74,11 @@ func (s *Server) handleMobileBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, store.ErrCARetired) {
 		writeError(w, http.StatusForbidden, store.ErrCARetired.Error())
+		return
+	}
+	if errors.Is(err, configgen.ErrFirewallPolicy) {
+		s.logger.Error("build mobile bundle", "network", host.NetworkID, "host", host.ID, "error", err)
+		writeError(w, http.StatusConflict, "mobile-bundle refused: "+err.Error())
 		return
 	}
 	if err != nil {

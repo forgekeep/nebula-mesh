@@ -1071,7 +1071,9 @@ expires — whichever happens first.
 An operator-issued token supersedes any automatic offer. Until that manual
 token is used or expires, polls omit the rekey offer even if `pending_rekey`
 is set. If the token expires, automatic offers resume on the next poll.
-See [manual recovery](server.md#re-enrolling-an-agent).
+See [manual recovery](server.md#re-enrolling-an-agent). Polls also omit the offer
+while the network's firewall policy cannot be rendered, because the enrollment
+would be refused.
 
 `enrollment_token.ttl` is configurable: a per-network override sits in
 `network_config["enrollment_token_ttl"]`; the server-wide default lives in
@@ -1113,6 +1115,15 @@ Each `poll_interval` the agent:
    Nebula accepted the reload or that the tunnel is healthy. Until the ack is
    committed, later polls receive the newest config again; duplicate ack
    requests are idempotent when signed with a fresh nonce.
+
+Every reply also carries the current blocklist. When it comes without a config,
+for example because the network's firewall policy cannot be rendered, the agent
+adds the fingerprints that its `config.yml` lacks to `pki.blocklist`, changes
+nothing else and reloads Nebula. It never removes an entry this way. A reload that
+fails, or that an agent restart interrupts, is retried on the next poll: the file
+`nebula-revocation-reload-pending` in `data_dir` marks it until it succeeds.
+Agents from earlier releases ignore that list and only receive revocations inside
+a config, so upgrade them with the server.
 
 Certificate renewal is part of this same flow: when the server signs a new cert for
 the host (e.g. because the previous one is within its 30-day expiry window), the

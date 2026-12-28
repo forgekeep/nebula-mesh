@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -39,6 +40,32 @@ func TestMobileBundle_SEC_PERSIST_001_RejectsRetiredCA(t *testing.T) {
 	}
 	if _, err := st.GetCertificateInfo(ctx, host.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("get certificate after denied issuance: got %v, want not found", err)
+	}
+}
+
+// The operator who asks for the bundle is the one who can correct the policy,
+// so the answer names the rule.
+func TestMobileBundle_UnusableFirewallNamesTheRule(t *testing.T) {
+	srv, st := newTestServer(t)
+	ctx := t.Context()
+	host := &models.Host{
+		ID: "firewall-mobile", NetworkID: createNetwork(t, srv),
+		Name: "phone", NebulaIPs: []string{"192.168.100.50"},
+		Kind: models.HostKindMobile, Role: models.HostRoleHost, Status: models.HostStatusPending, CAID: srv.defaultCAID,
+	}
+	if err := st.CreateHost(ctx, host); err != nil {
+		t.Fatal(err)
+	}
+	const unusable = `{"inbound":[],"outbound":[{"port":"abc","proto":"tcp","group":"web"}]}`
+	if err := st.SetNetworkConfig(ctx, host.NetworkID, "firewall", unusable); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/hosts/"+host.ID+"/mobile-bundle", nil)
+	authRequest(req)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "outbound rule 0") {
+		t.Fatalf("mobile bundle with an unusable policy: %d / %s, want 409 naming the rule", rec.Code, rec.Body.String())
 	}
 }
 

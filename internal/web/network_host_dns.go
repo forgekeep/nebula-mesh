@@ -10,6 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/forgekeep/nebula-mesh/internal/configgen"
+	"github.com/forgekeep/nebula-mesh/internal/configinput"
 	"github.com/forgekeep/nebula-mesh/internal/hostdns"
 	"github.com/forgekeep/nebula-mesh/internal/models"
 	"github.com/forgekeep/nebula-mesh/internal/store"
@@ -46,19 +48,35 @@ type networkView struct {
 	HostDNS hostdns.Settings
 	DNSForm networkDNSForm
 	DNSOpen bool
+	// FirewallError says why the hosts do not receive new configs.
+	FirewallError string
 }
 
 func (w *Web) buildNetworkViews(ctx context.Context, networks []*models.Network) []networkView {
 	views := make([]networkView, 0, len(networks))
 	for _, n := range networks {
 		settings := w.loadNetworkHostDNS(ctx, n.ID)
-		views = append(views, networkView{Network: n, HostDNS: settings, DNSForm: networkDNSForm{
+		views = append(views, networkView{Network: n, HostDNS: settings, FirewallError: w.networkFirewallError(ctx, n.ID), DNSForm: networkDNSForm{
 			Nameservers:   strings.Join(settings.Nameservers, "\n"),
 			MatchDomains:  strings.Join(settings.MatchDomains, "\n"),
 			SearchDomains: strings.Join(settings.SearchDomains, "\n"),
 		}})
 	}
 	return views
+}
+
+// networkFirewallError describes a stored firewall policy that cannot be
+// rendered. The page lists the network whatever happens.
+func (w *Web) networkFirewallError(ctx context.Context, networkID string) string {
+	_, _, err := configinput.NetworkFirewall(ctx, w.store, networkID)
+	if err == nil {
+		return ""
+	}
+	if !errors.Is(err, configgen.ErrFirewallPolicy) {
+		w.logger.Error("get firewall for networks page", "network", networkID, "error", err)
+		return ""
+	}
+	return err.Error()
 }
 
 // loadNetworkHostDNS returns the stored setting, or the off state when there

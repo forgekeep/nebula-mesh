@@ -154,6 +154,9 @@ and resource-scoped, TTL-bounded, and accepted at most once.
   and leave no issuance record (SEC-TENANT-001, SEC-PERSIST-001).
 - `internal/store/sqlite_enroll_token_test.go`: rollback and concurrent
   exactly-once enrollment.
+- `internal/api/firewall_render_test.go`:
+  `TestEnroll_SEC_REPLAY_001_UnusableFirewallKeepsToken` refuses an unusable
+  network policy before the token is consumed.
 - `internal/api/unblock_imported_host_token_test.go`: block invalidates unused
   tokens, a pre-block token cannot replace imported-Host keys after unblock,
   and a fresh post-unblock token remains usable.
@@ -704,6 +707,18 @@ leave a weaker or partially applied security state.
   replacement bundle from that same blocklist inside the issuance transaction.
   A render failure rolls back both the certificate issuance and revocation.
   Agent-managed renewal retains its poll overlap behavior.
+- A stored network firewall policy that has no faithful rendering is an error,
+  never the baseline, which would lift its outbound restrictions. A poll then
+  delivers no config and records no version, so the host keeps its last one;
+  enrollment is refused before the token is consumed, and a mobile bundle before
+  a certificate is issued. The networks page shows the error.
+- Revocations do not depend on the rendering of a config. A poll without one
+  still carries the blocklist, and the agent adds the missing fingerprints to
+  the config on disk, without removing any. It marks the pending reload on disk
+  before it writes the config, so neither a failed reload nor an agent restart
+  leaves Nebula on the old blocklist. The server defers a rekey offer that the
+  enrollment would refuse, because the agent handles it before the blocklist.
+  Agents without this support still receive revocations only inside a config.
 - Unblocking an ordinary host preserves revoked certificate fingerprints,
   clears the old enrollment identity and unused tokens, and requires fresh enrollment. A
   finalized mesh-import host may resume with its current identity after an
@@ -773,6 +788,16 @@ leave a weaker or partially applied security state.
   rules block finalization without selecting any host's policy.
 - `internal/api/durable_revocation_test.go`: blocked Host and disabled owner
   prevent enrollment, renewal, re-enrollment, and mobile bundle issuance.
+- `internal/api/firewall_render_test.go`:
+  `TestPoll_SEC_PERSIST_001_UnusableFirewallKeepsLastConfig` delivers no config
+  for a policy that cannot be rendered but still sends the blocklist, without a
+  rekey offer, and delivers config and offer after the correction.
+- `internal/agent/revocations_test.go`:
+  `TestPoll_SEC_PERSIST_001_RevocationsReachTheLastConfig` adds the blocklist to
+  the last config and changes nothing else, and
+  `TestPoll_SEC_PERSIST_001_RevocationReloadIsRetried` and
+  `TestPoll_SEC_PERSIST_001_RevocationReloadSurvivesARestart` cover a reload that
+  fails and one that an agent restart interrupts.
 - `internal/web/revocation_progress_test.go`: a recorded block is not displayed
   as peer enforcement, and a legacy or stale configuration version cannot be
   displayed as a current acknowledgement.
@@ -819,6 +844,7 @@ leave a weaker or partially applied security state.
 - `internal/mobilebundle/mobile_profile_test.go`:
   `TestBuild_SEC_PERSIST_001IncludesCurrentBlocklistAndEnrolledRelays` and
   `TestBuild_SEC_PERSIST_001InvalidSettingsDoNotEnrollOrRotateCertificate`,
+  `TestBuild_SEC_PERSIST_001UnusableFirewallKeepsTheCertificate`,
   `TestBuild_SEC_PERSIST_001RegenerationRevokesPreviousCertificates`, and
   `TestBuild_SEC_PERSIST_001ConcurrentBlockCannotBeUndone` cover bundle
   rendering, rollback, and concurrent revocation. The stale-identity test

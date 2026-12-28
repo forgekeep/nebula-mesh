@@ -450,8 +450,10 @@ func normalizeFirewall(policy FirewallPolicy) (FirewallPolicy, error) {
 			rule.Cidr = strings.TrimSpace(rule.Cidr)
 			rule.LocalCidr = strings.TrimSpace(rule.LocalCidr)
 
-			if rule.Port == "" || rule.Proto == "" {
-				return FirewallPolicy{}, fmt.Errorf("%s rule %d requires port and proto", direction.name, i)
+			// The policy goes to every host of the network, so one snapshot's
+			// rule that Nebula cannot load would stop all of them.
+			if err := models.ValidateFirewallPortProto(rule.Port, rule.Proto); err != nil {
+				return FirewallPolicy{}, fmt.Errorf("%s rule %d: %w", direction.name, i, err)
 			}
 			// An imported policy is held to the same selector and prefix rules
 			// as one an operator writes through the API: exactly one peer

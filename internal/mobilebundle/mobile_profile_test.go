@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/forgekeep/nebula-mesh/internal/configgen"
 	"github.com/forgekeep/nebula-mesh/internal/mobileconfig"
 	"github.com/forgekeep/nebula-mesh/internal/models"
 	"github.com/forgekeep/nebula-mesh/internal/pki"
@@ -100,6 +101,33 @@ func TestBuild_SEC_PERSIST_001InvalidSettingsDoNotEnrollOrRotateCertificate(t *t
 		require.NoError(t, getErr)
 		assert.Equal(t, before.CertFingerprint, after.CertFingerprint)
 	})
+}
+
+// A bundle with the baseline in place of the stored policy would lift its
+// outbound restrictions, so an unusable policy issues nothing.
+func TestBuild_SEC_PERSIST_001UnusableFirewallKeepsTheCertificate(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s, resolver, network, host := newMobileFixture(t, "firewall")
+	const legacy = `{"inbound":[{"port":"+443","proto":"tcp","group":"web"}],"outbound":[{"port":"53","proto":"udp","group":"dns"}]}`
+	require.NoError(t, s.SetNetworkConfig(ctx, network.ID, "firewall", legacy))
+	bundle, err := Build(ctx, s, resolver, host)
+	require.NoError(t, err)
+	rules := loadBundle(t, bundle)
+	assert.Equal(t, []any{map[string]any{"port": "443", "proto": "tcp", "group": "web"}}, rules.Get("firewall.inbound"))
+	assert.Equal(t, []any{map[string]any{"port": "53", "proto": "udp", "group": "dns"}}, rules.Get("firewall.outbound"))
+	before, err := s.GetHost(ctx, host.ID)
+	require.NoError(t, err)
+
+	const unusable = `{"inbound":[{"port":"70000","proto":"tcp","group":"web"}],"outbound":[{"port":"53","proto":"udp","group":"dns"}]}`
+	require.NoError(t, s.SetNetworkConfig(ctx, network.ID, "firewall", unusable))
+	bundle, err = Build(ctx, s, resolver, before)
+	require.ErrorIs(t, err, configgen.ErrFirewallPolicy)
+	assert.Nil(t, bundle)
+	after, err := s.GetHost(ctx, host.ID)
+	require.NoError(t, err)
+	assert.Equal(t, before.CertFingerprint, after.CertFingerprint)
 }
 
 func TestBuild_SEC_PERSIST_001RegenerationRevokesPreviousCertificates(t *testing.T) {

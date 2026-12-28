@@ -76,7 +76,7 @@
         <tbody>
         {{range .Networks}}
         <tr>
-            <td>{{.Name}}</td>
+            <td>{{.Name}}{{if .FirewallError}}<div class="error" role="alert" style="color: var(--danger); font-size: 13px;">{{.FirewallError}}. Hosts keep their last config, and new blocks do not reach them, until the policy is corrected through the API.</div>{{end}}</td>
             <td>{{range $i, $cidr := .CIDRs}}{{if $i}}, {{end}}{{$cidr}}{{end}}</td>
             <td>—</td>
             <td class="network-host-dns">

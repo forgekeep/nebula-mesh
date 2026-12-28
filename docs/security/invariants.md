@@ -711,8 +711,13 @@ leave a weaker or partially applied security state.
   never the baseline, which would lift its outbound restrictions. A poll then
   delivers no config and records no version, so the host keeps its last one;
   enrollment is refused before the token is consumed, and a mobile bundle before
-  a certificate is issued. Peers do not receive new blocklist entries either
-  until the policy is corrected: the networks page shows the error.
+  a certificate is issued. The networks page shows the error.
+- Revocations do not depend on the rendering of a config. A poll without one
+  still carries the blocklist, and the agent adds the missing fingerprints to
+  the config on disk, without removing any, and retries a failed reload. The
+  server defers a rekey offer that the enrollment would refuse, because the
+  agent handles it before the blocklist. Agents without this support still
+  receive revocations only inside a config.
 - Unblocking an ordinary host preserves revoked certificate fingerprints,
   clears the old enrollment identity and unused tokens, and requires fresh enrollment. A
   finalized mesh-import host may resume with its current identity after an
@@ -784,7 +789,12 @@ leave a weaker or partially applied security state.
   prevent enrollment, renewal, re-enrollment, and mobile bundle issuance.
 - `internal/api/firewall_render_test.go`:
   `TestPoll_SEC_PERSIST_001_UnusableFirewallKeepsLastConfig` delivers no config
-  for a policy that cannot be rendered, and delivers it after the correction.
+  for a policy that cannot be rendered but still sends the blocklist, without a
+  rekey offer, and delivers config and offer after the correction.
+- `internal/agent/revocations_test.go`:
+  `TestPoll_SEC_PERSIST_001_RevocationsReachTheLastConfig` adds the blocklist to
+  the last config and changes nothing else, and
+  `TestPoll_SEC_PERSIST_001_RevocationReloadIsRetried` covers a failed reload.
 - `internal/web/revocation_progress_test.go`: a recorded block is not displayed
   as peer enforcement, and a legacy or stale configuration version cannot be
   displayed as a current acknowledgement.

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,8 +195,20 @@ func TestPoll_SEC_PERSIST_001_UnusableFirewallKeepsLastConfig(t *testing.T) {
 	if err := st.SetNetworkConfigAndBumpVersion(ctx, host.NetworkID, "firewall", unusable); err != nil {
 		t.Fatal(err)
 	}
-	if resp := poll(); resp.ConfigYAML != nil {
+	if err := st.AddToBlocklist(ctx, "beef", "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPendingRekey(ctx, host.ID); err != nil {
+		t.Fatal(err)
+	}
+	resp := poll()
+	if resp.ConfigYAML != nil {
 		t.Errorf("delivered a config for an unusable policy\n%s", *resp.ConfigYAML)
+	}
+	// The agent adds the blocklist to its last config. A rekey would take
+	// precedence over it, only to be refused by the enrollment.
+	if !resp.HasUpdates || !slices.Contains(resp.Blocklist, "beef") || resp.RekeyRequired {
+		t.Errorf("has_updates = %v, blocklist = %v, rekey = %v, want the blocklist and no rekey", resp.HasUpdates, resp.Blocklist, resp.RekeyRequired)
 	}
 	after, err := st.GetHostConfigVersion(ctx, agent.hostID)
 	if err != nil {
@@ -208,8 +221,8 @@ func TestPoll_SEC_PERSIST_001_UnusableFirewallKeepsLastConfig(t *testing.T) {
 	if err := st.SetNetworkConfigAndBumpVersion(ctx, host.NetworkID, "firewall", legacyFirewallPolicy); err != nil {
 		t.Fatal(err)
 	}
-	if resp := poll(); resp.ConfigYAML == nil {
-		t.Error("the corrected policy did not reach the host")
+	if resp := poll(); resp.ConfigYAML == nil || !resp.RekeyRequired {
+		t.Errorf("after the correction: config = %v, rekey = %v, want both", resp.ConfigYAML != nil, resp.RekeyRequired)
 	}
 }
 

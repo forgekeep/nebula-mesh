@@ -126,6 +126,16 @@ func TestFirewallRulesFromJSON(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "descending ICMP range -> error",
+			json:    `{"inbound":[{"port":"90-80","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "ICMP range that 1.10 turns into a descending one -> error",
+			json:    `{"inbound":[{"port":"5-4294967297","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
 			name:    "ICMP range that 1.10 cannot parse -> error",
 			json:    `{"inbound":[{"port":"-5","proto":"icmp","group":"any"}],"outbound":[]}`,
 			wantErr: true,

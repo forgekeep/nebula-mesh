@@ -140,14 +140,19 @@ func validateStoredPortProto(port, proto string) error {
 	if err == nil || proto != "icmp" {
 		return err
 	}
-	bounds := []string{port}
-	if lo, hi, isRange := strings.Cut(port, "-"); isRange {
-		bounds = []string{strings.Trim(lo, " "), strings.Trim(hi, " ")}
-	}
-	for _, bound := range bounds {
-		if _, parseErr := strconv.Atoi(bound); parseErr != nil {
+	lo, hi, isRange := strings.Cut(port, "-")
+	if !isRange {
+		if _, parseErr := strconv.Atoi(port); parseErr != nil {
 			return err
 		}
+		return nil
+	}
+	// 1.10 refuses a descending range, and drops the bits of a bound over 32,
+	// which can turn a range around.
+	first, loErr := strconv.ParseInt(strings.Trim(lo, " "), 10, 32)
+	last, hiErr := strconv.ParseInt(strings.Trim(hi, " "), 10, 32)
+	if loErr != nil || hiErr != nil || first > last {
+		return err
 	}
 	return nil
 }

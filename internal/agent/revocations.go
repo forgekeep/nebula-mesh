@@ -1,12 +1,46 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/forgekeep/nebula-mesh/internal/fsutil"
 )
+
+// revocationReloadFile, under the data dir, exists while Nebula may not have
+// loaded revocations that are already in the config. No later poll would see a
+// difference, so the mark is written before the config and survives an agent
+// restart.
+const revocationReloadFile = "nebula-revocation-reload-pending"
+
+func (p *Poller) revocationReloadPath() string {
+	return filepath.Join(p.config.DataDir, revocationReloadFile)
+}
+
+// revocationReloadPending counts a mark that cannot be checked as present: one
+// reload too many is harmless.
+func (p *Poller) revocationReloadPending() bool {
+	_, err := os.Lstat(p.revocationReloadPath())
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func (p *Poller) markRevocationReload() error {
+	if err := fsutil.AtomicWriteFile(p.revocationReloadPath(), nil, 0o600); err != nil {
+		return fmt.Errorf("mark revocation reload: %w", err)
+	}
+	return nil
+}
+
+func (p *Poller) clearRevocationReload() {
+	if err := os.Remove(p.revocationReloadPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		p.logger.Warn("cannot remove the mark of a revocation reload", "error", err)
+	}
+}
 
 // revocationConfig returns the Nebula config on disk with the revoked
 // fingerprints that it lacks, or nil when there is nothing to add.

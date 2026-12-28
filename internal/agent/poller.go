@@ -177,9 +177,6 @@ type Poller struct {
 	runtime     *runtimeReporter
 	// lastRestartErr keeps a failing restart report to one warning per message.
 	lastRestartErr string
-	// revocationReloadPending is set while Nebula has not loaded revocations
-	// that are already in the config. No later poll would see a difference.
-	revocationReloadPending bool
 }
 
 // NewPoller creates a new Poller and loads the Ed25519 signing key needed to
@@ -378,7 +375,7 @@ func (p *Poller) poll(ctx context.Context) error {
 		return nil
 	}
 
-	needsReload := p.revocationReloadPending
+	needsReload := p.revocationReloadPending()
 	var renewedFingerprint string
 	if updates.CertificatePEM != nil {
 		certificate, remainder, err := cert.UnmarshalCertificateFromPEM([]byte(*updates.CertificatePEM))
@@ -411,7 +408,6 @@ func (p *Poller) poll(ctx context.Context) error {
 			// A renewed certificate in the same response must still be applied.
 			p.logger.Error("add revocations to nebula config", "path", p.nebulaConfigPath(), "error", err)
 		}
-		p.revocationReloadPending = p.revocationReloadPending || configYAML != nil
 	}
 
 	if updates.CertificatePEM != nil {
@@ -432,6 +428,11 @@ func (p *Poller) poll(ctx context.Context) error {
 	}
 
 	if configYAML != nil {
+		if updates.ConfigYAML == nil {
+			if err := p.markRevocationReload(); err != nil {
+				return err
+			}
+		}
 		if err := fsutil.AtomicWriteFile(p.nebulaConfigPath(), []byte(*configYAML), 0o644); err != nil {
 			return fmt.Errorf("write config: %w", err)
 		}
@@ -454,7 +455,7 @@ func (p *Poller) poll(ctx context.Context) error {
 		}
 	}
 	if reloadDelivered {
-		p.revocationReloadPending = false
+		p.clearRevocationReload()
 	}
 	if updates.ConfigYAML != nil && updates.ConfigVersion > 0 && reloadDelivered {
 		if err := p.acknowledgeConfig(ctx, updates.ConfigVersion); err != nil {

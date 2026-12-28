@@ -112,6 +112,36 @@ func TestPoll_SEC_PERSIST_001_RevocationReloadIsRetried(t *testing.T) {
 	}
 }
 
+// The agent stops after it wrote the entries and before Nebula loaded them. The
+// next process finds them on disk and still has to reload, once.
+func TestPoll_SEC_PERSIST_001_RevocationReloadSurvivesARestart(t *testing.T) {
+	p, configPath := blocklistPoller(t, &UpdatesResponse{HasUpdates: true, Blocklist: []string{"beef"}}, lastConfigPKI)
+	p.signalFunc = func(context.Context) error { panic("agent killed") }
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the first poll did not reach the reload")
+			}
+		}()
+		_ = p.PollOnce(context.Background())
+	}()
+	if raw, err := os.ReadFile(configPath); err != nil || !strings.Contains(string(raw), "beef") {
+		t.Fatalf("config = %q, %v, want the revocation on disk", raw, err)
+	}
+
+	restarted := newTestPoller(t, p.config)
+	reloads := 0
+	restarted.signalFunc = func(context.Context) error { reloads++; return nil }
+	for range 2 {
+		if err := restarted.PollOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reloads != 1 {
+		t.Errorf("reloads = %d, want 1", reloads)
+	}
+}
+
 // A config that cannot take the revocations must not hold back a renewal.
 func TestPoll_RevocationErrorKeepsTheRenewal(t *testing.T) {
 	for name, config := range map[string]string{

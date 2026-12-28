@@ -82,15 +82,10 @@ func convertStoredRules(direction string, in []storedFirewallRule) ([]FirewallRu
 	out := make([]FirewallRule, 0, len(in))
 	for i, r := range in {
 		r.Port = normalizeStoredPort(r.Port)
-		// Nebula 1.12 ignores the port of an ICMP rule, but 1.10 fails to load
-		// one it cannot parse.
-		if r.Proto == "icmp" && r.Port != "" && models.ValidateFirewallPortProto(r.Port, r.Proto) != nil {
-			r.Port = "any"
-		}
 		// Mirror the API write-time validation: a rule missing any selector
 		// or with a port or proto Nebula cannot parse would render a config
 		// Nebula rejects.
-		if err := models.ValidateFirewallPortProto(r.Port, r.Proto); err != nil {
+		if err := validateStoredPortProto(r.Port, r.Proto); err != nil {
 			return nil, fmt.Errorf("%s rule %d: %w", direction, i, err)
 		}
 		if r.Group == "" && r.Cidr == "" {
@@ -134,6 +129,27 @@ func trimPortSign(port string) string {
 		return port
 	}
 	return digits
+}
+
+// validateStoredPortProto accepts what every supported Nebula release loads.
+// For ICMP that includes a number out of range: 1.10 loads it and matches no
+// ICMP packet with it, and newer releases ignore the port of an ICMP rule. It
+// is rendered as stored, because "any" would open ICMP on 1.10.
+func validateStoredPortProto(port, proto string) error {
+	err := models.ValidateFirewallPortProto(port, proto)
+	if err == nil || proto != "icmp" {
+		return err
+	}
+	bounds := []string{port}
+	if lo, hi, isRange := strings.Cut(port, "-"); isRange {
+		bounds = []string{strings.Trim(lo, " "), strings.Trim(hi, " ")}
+	}
+	for _, bound := range bounds {
+		if _, parseErr := strconv.Atoi(bound); parseErr != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateStoredCIDR accepts an unset field, the literal "any", or a prefix

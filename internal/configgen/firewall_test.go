@@ -110,13 +110,25 @@ func TestFirewallRulesFromJSON(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "unparseable ICMP port -> any, the other rules stay",
-			json: `{"inbound":[{"port":"echo","proto":"icmp","group":"any"},{"port":"8","proto":"icmp","group":"web"},{"port":"22","proto":"tcp","group":"admin"}],"outbound":[]}`,
+			// 1.10 matches no ICMP packet with these, and newer releases ignore
+			// them. "any" would open ICMP on 1.10.
+			name: "ICMP ports that 1.10 loads -> as stored, without the plus",
+			json: `{"inbound":[{"port":"70000","proto":"icmp","group":"any"},{"port":"80 - 70000","proto":"icmp","group":"any"},{"port":"+8","proto":"icmp","group":"web"}],"outbound":[]}`,
 			wantInbound: []FirewallRule{
-				{Port: "any", Proto: "icmp", Group: "any"},
+				{Port: "70000", Proto: "icmp", Group: "any"},
+				{Port: "80 - 70000", Proto: "icmp", Group: "any"},
 				{Port: "8", Proto: "icmp", Group: "web"},
-				{Port: "22", Proto: "tcp", Group: "admin"},
 			},
+		},
+		{
+			name:    "ICMP port that 1.10 cannot parse -> error",
+			json:    `{"inbound":[{"port":"echo","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
+		},
+		{
+			name:    "ICMP range that 1.10 cannot parse -> error",
+			json:    `{"inbound":[{"port":"-5","proto":"icmp","group":"any"}],"outbound":[]}`,
+			wantErr: true,
 		},
 	}
 

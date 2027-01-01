@@ -155,6 +155,7 @@ func (s safeString) MarshalYAML() (any, error) {
 type lighthouseSection struct {
 	AmLighthouse    bool                   `yaml:"am_lighthouse"`
 	Hosts           []safeString           `yaml:"hosts,omitempty"`
+	AdvertiseAddrs  []safeString           `yaml:"advertise_addrs,omitempty"`
 	Interval        int                    `yaml:"interval,omitempty"`
 	LocalAllowList  *localAllowListSection `yaml:"local_allow_list,omitempty"`
 	RemoteAllowList map[safeString]bool    `yaml:"remote_allow_list,omitempty"`
@@ -314,6 +315,8 @@ func buildConfig(input GeneratorInput) nebulaConfig {
 			}
 		}
 	}
+
+	cfg.Lighthouse.AdvertiseAddrs = toSafeStrings(input.AdvertiseAddrs)
 
 	listenHost := input.ListenHost
 	if listenHost == "" {

@@ -61,6 +61,9 @@ type GeneratorInput struct {
 	// network-wide FirewallInbound policy in the rendered config.
 	HostFirewallInbound []FirewallRule
 	Mobile              *MobileProfile
+	// AdvertiseAddrs are "IP:PORT" underlay addresses the host reports to the
+	// lighthouses in addition to the ones they discover.
+	AdvertiseAddrs []string
 
 	// Optional per-host overrides. Zero values mean "use the default".
 	PunchyOverride *bool

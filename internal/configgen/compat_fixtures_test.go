@@ -45,14 +45,18 @@ func compatBaseInput() GeneratorInput {
 
 // compatFixtures are the rendered shapes an old release must still load:
 // the conservative config of a host with no known version, a lighthouse and
-// relay, every pre-1.12 advanced override, and a host rendered for 1.12
-// whose 1.12-only keys an older release must ignore.
+// relay, a relay alone, every pre-1.12 advanced override, and a host rendered
+// for 1.12 whose 1.12-only keys an older release must ignore.
 func compatFixtures() map[string]GeneratorInput {
 	conservative := compatBaseInput()
 
 	lighthouse := compatBaseInput()
 	lighthouse.IsLighthouse = true
 	lighthouse.IsRelay = true
+
+	relay := compatBaseInput()
+	relay.IsRelay = true
+	relay.AdvertiseAddrs = []string{"203.0.113.50:4242", "[2001:db8::50]:4242"}
 
 	overrides := compatBaseInput()
 	no := false
@@ -79,6 +83,7 @@ func compatFixtures() map[string]GeneratorInput {
 	return map[string]GeneratorInput{
 		"conservative.yml":       conservative,
 		"lighthouse-relay.yml":   lighthouse,
+		"relay.yml":              relay,
 		"advanced-overrides.yml": overrides,
 		"rendered-for-1.12.yml":  newer,
 	}

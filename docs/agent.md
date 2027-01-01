@@ -1160,6 +1160,13 @@ every peer picks up the new `static_host_map` on its next poll.
 The server resolves enrolled `role: relay` hosts and writes their overlay
 addresses to `relay.relays`. It excludes pending, importing and blocked relays.
 
+A relay's own config lists its `public_ip:listen_port` in
+`lighthouse.advertise_addrs`, so the lighthouses hand that address to peers
+along with the ones they discover. A relay behind NAT needs it: the lighthouses
+only see the port the router picked for the relay's outgoing traffic, and peers
+that dial that port never reach it. Forward `listen_port` (UDP) to the relay on
+the router.
+
 Use `role: lighthouse+relay` when one Nebula instance should perform both
 duties. The server enables `lighthouse.am_lighthouse` and `relay.am_relay` in
 that host's config, and advertises the host to peers as both a lighthouse and a

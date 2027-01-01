@@ -1,0 +1,3 @@
+-- Intentionally no-op. A network may have received legitimate config changes
+-- after the upgrade migration ran; decrementing its version or restoring a
+-- host's prior acknowledgement would discard that newer revision.

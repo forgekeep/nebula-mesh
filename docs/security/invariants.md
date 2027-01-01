@@ -696,6 +696,13 @@ leave a weaker or partially applied security state.
   trust bundle, plus the existing legacy unscoped entries. A successor
   revocation invalidates predecessor peer configs in the same transaction.
   Migration `036_redeliver_rotation_config.up.sql` refreshes existing overlaps.
+  Migration `038_redeliver_relay_config.up.sql` advances only networks
+  containing an existing managed standalone relay with a configured endpoint.
+  That distinct network generation makes the relay's next poll receive
+  `lighthouse.advertise_addrs` and prevents a delayed acknowledgement of the
+  previous generation from marking it current. Host versions, pending
+  acknowledgement state, and unrelated networks are preserved; other agents in
+  an affected network may re-fetch unchanged YAML.
 - Block and delete add every unexpired host certificate fingerprint to its
   issuer CA's blocklist before changing or deleting the host. Certificate
   history, blocklist rows, and config-version bumps commit in one transaction.
@@ -834,7 +841,11 @@ leave a weaker or partially applied security state.
 - `internal/api/updates_test.go` checks both revocation scopes in the poll and
   rendered config, with foreign CA entries excluded.
   `internal/store/sqlite_blocklist_version_test.go` verifies one-time
-  configuration redelivery on upgrade.
+  configuration redelivery on upgrade. `internal/store/migration_038_test.go`
+  covers affected and unrelated networks, one-time network version advance from
+  an acknowledged nonzero version, a late acknowledgement leaving the new generation due,
+  untouched host versions and pending acknowledgements, restart idempotency,
+  and the no-op down migration.
 - `internal/store/sqlite_host_revocation_test.go` covers historical
   certificates on block, delete, and re-enrollment, CA-scoped delivery, version
   bumps, rollback of a failed replacement, migration backfill, and rejection of

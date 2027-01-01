@@ -150,6 +150,13 @@ installing that minor release, follow the packaged
 the required backup, collecting-import preflight, credential invalidation, and
 the only supported rollback.
 
+Migration 038 advances the config version once for networks with an existing
+managed standalone relay that has `public_ip` and `listen_port`, so the relay's
+next agent poll picks up `lighthouse.advertise_addrs`. Other agents in those
+networks may re-fetch unchanged YAML; unrelated networks, including those with
+only ordinary or combined lighthouse/relay hosts, are unchanged. No operator
+action is needed beyond the existing UDP port-forward to the relay.
+
 ## Removal
 
 ```sh

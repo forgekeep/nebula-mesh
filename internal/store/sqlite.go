@@ -254,6 +254,7 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 		"035_restrict_legacy_private_webhooks.up.sql",
 		"036_redeliver_rotation_config.up.sql",
 		"037_automatic_rekey.up.sql",
+		"038_redeliver_relay_config.up.sql",
 	}
 
 	conn, err := s.db.Conn(ctx)
@@ -295,7 +296,7 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 		if applied {
 			continue
 		}
-		if f == "026_redeliver_wdf_config.up.sql" || f == "036_redeliver_rotation_config.up.sql" {
+		if f == "026_redeliver_wdf_config.up.sql" || f == "036_redeliver_rotation_config.up.sql" || f == "038_redeliver_relay_config.up.sql" {
 			if err := applyConfigRedeliveryMigration(ctx, conn, f); err != nil {
 				return err
 			}

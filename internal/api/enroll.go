@@ -378,6 +378,7 @@ func (s *Server) renderHostConfigWithBlocklist(ctx context.Context, host *models
 		ListenPort:       host.ListenPort,
 		Lighthouses:      lighthouses,
 		Relays:           relays,
+		AdvertiseAddrs:   host.AdvertiseEndpoints(),
 		FirewallInbound:  fwInbound,
 		FirewallOutbound: fwOutbound,
 		Blocklist:        blocklist,

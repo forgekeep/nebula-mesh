@@ -312,6 +312,18 @@ type HostAdvanced struct {
 // renders and dials each entry.
 const MaxExtraEndpoints = 8
 
+// AdvertiseEndpoints returns the public_ip:listen_port a relay reports to the
+// lighthouses, or nil for any other host. Peers learn a relay's address from
+// the lighthouses, which behind NAT only see the port the router picked for
+// outgoing traffic, not the one it forwards to the relay. A lighthouse needs
+// none: peers already have its LighthouseEndpoints.
+func (h *Host) AdvertiseEndpoints() []string {
+	if h == nil || h.IsLighthouse || !h.IsRelay || h.PublicIP == "" || h.ListenPort == 0 {
+		return nil
+	}
+	return []string{net.JoinHostPort(h.PublicIP, strconv.Itoa(h.ListenPort))}
+}
+
 // LighthouseEndpoints returns the underlay addresses peers dial to reach h,
 // public_ip:listen_port first and then advanced.extra_endpoints, or nil when
 // h is not a lighthouse that peers can locate.
